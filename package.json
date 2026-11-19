@@ -1,0 +1,19 @@
+{
+  "name": "gitdiagram-serve",
+  "version": "0.1.0",
+  "description": "Standalone service that turns a local git repository into an architecture diagram (Mermaid) via an LLM. Companion to architxt.",
+  "type": "module",
+  "main": "src/index.js",
+  "bin": {
+    "gitdiagram-serve": "src/index.js"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}
