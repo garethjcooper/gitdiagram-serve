@@ -15,6 +15,15 @@ import http from 'node:http';
 import { analyzeRepository } from './pipeline/index.js';
 
 const PORT = Number(process.env.GITDIAGRAM_SERVE_PORT || 5002);
+const VERBOSE = process.env.GITDIAGRAM_SERVE_LOG_LEVEL === 'debug';
+
+let reqCounter = 0;
+function log(level, msg, extra) {
+  if (level === 'debug' && !VERBOSE) return;
+  const line = `${new Date().toISOString()} [${level}] ${msg}`;
+  if (extra !== undefined) console.log(line, JSON.stringify(extra));
+  else console.log(line);
+}
 
 function sendJson(res, status, body) {
   const payload = JSON.stringify(body);
@@ -39,12 +48,22 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { status: 'ok' });
     }
     if (req.method === 'POST' && req.url === '/v1/analyze') {
+      const id = ++reqCounter;
       const body = await readBody(req);
       if (!body.repo || typeof body.repo !== 'string') {
         return sendJson(res, 400, { ok: false, error: 'repo (string) is required — local path, file:// URI, or git URI' });
       }
-      const result = await analyzeRepository(body.repo, body.options || {});
-      return sendJson(res, 200, { ok: true, ...result });
+      const t0 = Date.now();
+      log('info', `analyze #${id} started`, { repo: body.repo });
+      const onProgress = (stage, extra) => log('info', `analyze #${id} ${stage}`, extra);
+      try {
+        const result = await analyzeRepository(body.repo, body.options || {}, onProgress);
+        log('info', `analyze #${id} done in ${Date.now() - t0}ms`, { repo: body.repo, source: result.repo.source, nodes: result.graph.nodes?.length, edges: result.graph.edges?.length });
+        return sendJson(res, 200, { ok: true, ...result });
+      } catch (err) {
+        log('error', `analyze #${id} failed in ${Date.now() - t0}ms`, { repo: body.repo, error: err.message });
+        throw err;
+      }
     }
     return sendJson(res, 404, { ok: false, error: 'Not found' });
   } catch (err) {

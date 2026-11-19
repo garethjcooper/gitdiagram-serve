@@ -15,13 +15,21 @@ import { fetchSourceContext } from './source-context.js';
 import { generateExplanation, generateGraph } from './planner.js';
 import { compileMermaid } from './mermaid.js';
 
-export async function analyzeRepository(repoRef, options = {}) {
+export async function analyzeRepository(repoRef, options = {}, onProgress = () => {}) {
+  const t0 = Date.now();
+  onProgress('resolve-repo', { repo: repoRef });
   const repo = await resolveRepository(repoRef);
+  onProgress('repo-resolved', { path: repo.path, source: repo.source, head: repo.head, files: repo.files.length });
   const context = prepareRepositoryContext(repo);
+  onProgress('context-prepared', { sampledFiles: context.selectedPaths?.length ?? context.selected?.length ?? 'n/a', fileTreeChars: context.fileTree.length });
   const sourceContext = await fetchSourceContext(repo, context);
+  onProgress('source-fetched', { sourceIndexChars: sourceContext.sourceIndex.length, sourceFilesChars: sourceContext.sourceFiles.length });
   const explanation = await generateExplanation(sourceContext, options);
+  onProgress('explanation-done', { words: explanation.text.split(/\s+/).length, promptTokens: explanation.usage.promptTokens, completionTokens: explanation.usage.completionTokens });
   const graph = await generateGraph(explanation, options);
+  onProgress('graph-done', { nodes: graph.nodes.length, edges: graph.edges.length, promptTokens: graph.usage.promptTokens, completionTokens: graph.usage.completionTokens });
   const mermaid = compileMermaid(graph);
+  onProgress('mermaid-compiled', { lines: mermaid.split('\n').length, totalMs: Date.now() - t0 });
   return {
     repo: { path: repo.path, head: repo.head, branch: repo.branch, source: repo.source, remoteUri: repo.remoteUri ?? null },
     explanation,

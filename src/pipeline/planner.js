@@ -31,8 +31,10 @@ async function chat(messages, model, maxTokens) {
 }
 
 function extractTag(text, tag) {
-  const m = text.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`));
-  return m ? m[1].trim() : text.trim();
+  // Strip any nested/duplicated tags the model may echo inside its answer
+  const inner = text.replace(new RegExp(`</?${tag}>`, 'g'), '');
+  const m = inner.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`));
+  return (m ? m[1] : inner).trim();
 }
 
 /**
@@ -72,25 +74,31 @@ export async function generateExplanation(sourceContext, options = {}) {
 
 export async function generateGraph(explanation, options = {}) {
   const model = options.model || DEFAULT_MODEL;
-  const { text, usage } = await chat(
-    [{ role: 'system', content: SYSTEM_GRAPH_PROMPT }, { role: 'user', content: `<explanation>\n${explanation.text}\n</explanation>` }],
-    model,
-    4096,
-  );
-  const raw = extractTag(text, 'graph');
-  const jsonText = extractJson(raw);
-  let graph;
-  try {
-    if (!jsonText) throw new Error('no JSON object found');
-    graph = JSON.parse(jsonText);
-  } catch (err) {
-    throw Object.assign(
-      new Error(`LLM returned invalid graph JSON (${err.message}): ${jsonText ? jsonText.slice(0, 200) : raw.slice(0, 200)}`),
-      { status: 502 },
+  const maxTokens = options.maxTokens || 8192;
+  let lastErr;
+  // Two attempts: the graph pass is frequently truncated at low budgets on
+  // smaller models — retry once with a larger budget before giving up.
+  for (const budget of [maxTokens, 16384]) {
+    const { text, usage } = await chat(
+      [{ role: 'system', content: SYSTEM_GRAPH_PROMPT }, { role: 'user', content: `<explanation>\n${explanation.text}\n</explanation>` }],
+      model,
+      budget,
     );
+    const raw = extractTag(text, 'graph');
+    const jsonText = extractJson(raw);
+    try {
+      if (!jsonText) throw new Error('no JSON object found');
+      const graph = JSON.parse(jsonText);
+      if (!Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) {
+        throw new Error('Graph missing nodes/edges arrays');
+      }
+      return { ...graph, usage };
+    } catch (err) {
+      lastErr = Object.assign(
+        new Error(`LLM returned invalid graph JSON (${err.message}, ${budget} tok budget): ${jsonText ? jsonText.slice(0, 200) : raw.slice(0, 200)}`),
+        { status: 502 },
+      );
+    }
   }
-  if (!Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) {
-    throw Object.assign(new Error('Graph missing nodes/edges arrays'), { status: 502 });
-  }
-  return { ...graph, usage };
+  throw lastErr;
 }
