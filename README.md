@@ -50,7 +50,8 @@ docker run -p 5002:5002 \
 }
 ```
 Local paths are analyzed in place. Remote git URIs are cloned **once** into
-`REPOS_CACHE_DIR` (default `/repos`, a persistent volume in Docker) and reused;
+`REPOS_CACHE_DIR` (default `~/.cache/gitdiagram-serve/repos`; set to `/repos` in
+Docker, a persistent named volume) and reused;
 on later requests the cache is checked against upstream via `git ls-remote`
 and updated only when new commits exist.
 
