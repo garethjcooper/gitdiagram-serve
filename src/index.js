@@ -7,7 +7,7 @@
  *   POST /v1/analyze   { repo, options? } -> { ok, repo, explanation, graph, mermaid, usage }
  *
  * `repo` accepts a local path, file:// URI, or remote git URI (https/git/ssh).
- * Remote URIs are cloned once into REPOS_CACHE_DIR and re-checked via git fetch.
+ * Remote URIs are cloned once into GITDIAGRAM_SERVE_REPOS_CACHE_DIR and re-checked via git fetch.
  */
 
 import http from 'node:http';

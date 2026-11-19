@@ -3,7 +3,7 @@
  * git URI (https://, http://, git://, ssh://, git@host:…).
  *
  * Remote URIs are cloned ONCE into a persistent cache directory (default
- * ~/.cache/gitdiagram-serve/repos, configurable via REPOS_CACHE_DIR — the
+ * ~/.cache/gitdiagram-serve/repos, configurable via GITDIAGRAM_SERVE_REPOS_CACHE_DIR — the
  * Docker image sets /repos, a named volume) and reused across requests.
  * On each request the cache entry is checked against upstream: if the remote
  * has new commits, it is updated (git fetch + reset to the remote tip);
@@ -22,7 +22,7 @@ const exec = promisify(execFile);
 const MAX_README_BYTES = 750_000;
 
 // Persistent clone cache. Defaults to a user-writable dir for `npm start`;
-// the Docker image/compose explicitly set REPOS_CACHE_DIR=/repos (named volume).
+// the Docker image/compose explicitly set GITDIAGRAM_SERVE_REPOS_CACHE_DIR=/repos (named volume).
 import os from 'node:os';
 const CACHE_DIR = process.env.GITDIAGRAM_SERVE_REPOS_CACHE_DIR || path.join(os.homedir(), '.cache', 'gitdiagram-serve', 'repos');
 // Optional token for private https remotes: injected as https://x-access-token:<token>@host/…
