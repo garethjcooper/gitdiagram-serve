@@ -31,7 +31,7 @@ export async function analyzeRepository(repoRef, options = {}, onProgress = () =
   const mermaid = compileMermaid(graph);
   onProgress('mermaid-compiled', { lines: mermaid.split('\n').length, totalMs: Date.now() - t0 });
   return {
-    repo: { path: repo.path, head: repo.head, branch: repo.branch, source: repo.source, remoteUri: repo.remoteUri ?? null },
+    repo: { path: repo.path, head: repo.head, branch: repo.branch, commitDate: repo.commitDate ?? null, authors: repo.authors ?? [], source: repo.source, remoteUri: repo.remoteUri ?? null },
     explanation,
     graph,
     mermaid,

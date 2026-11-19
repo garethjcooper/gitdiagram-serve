@@ -141,11 +141,15 @@ async function readLocalRepo(abs, source, remoteUri) {
     throw Object.assign(new Error(`Repository path not found or not a directory: ${abs}`), { status: 400 });
   }
 
-  let head = null, branch = null, files = [];
+  let head = null, branch = null, files = [], commitDate = null, authors = [];
   try {
     head = (await git(abs, ['rev-parse', 'HEAD'])).trim();
     branch = (await git(abs, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim();
     files = (await git(abs, ['ls-files'])).split('\n').filter(Boolean);
+    commitDate = (await git(abs, ['log', '-1', '--format=%cI'])).trim() || null;
+    authors = (await git(abs, ['log', '--format=%an <%ae>', 'HEAD']))
+      .split('\n').map((s) => s.trim()).filter(Boolean)
+      .filter((v, i, a) => a.indexOf(v) === i);
   } catch {
     throw Object.assign(new Error(`Not a git repository (or git unavailable): ${abs}`), { status: 400 });
   }
@@ -157,7 +161,7 @@ async function readLocalRepo(abs, source, remoteUri) {
     if (buf) readme = buf.subarray(0, MAX_README_BYTES).toString('utf8');
   }
 
-  return { path: abs, head, branch, files, readme, source, remoteUri };
+  return { path: abs, head, branch, files, readme, commitDate, authors, source, remoteUri };
 }
 
 export async function readSourceFile(repo, filePath) {
