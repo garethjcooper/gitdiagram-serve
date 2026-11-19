@@ -24,11 +24,11 @@ const MAX_README_BYTES = 750_000;
 // Persistent clone cache. Defaults to a user-writable dir for `npm start`;
 // the Docker image/compose explicitly set REPOS_CACHE_DIR=/repos (named volume).
 import os from 'node:os';
-const CACHE_DIR = process.env.REPOS_CACHE_DIR || path.join(os.homedir(), '.cache', 'gitdiagram-serve', 'repos');
+const CACHE_DIR = process.env.GITDIAGRAM_SERVE_REPOS_CACHE_DIR || path.join(os.homedir(), '.cache', 'gitdiagram-serve', 'repos');
 // Optional token for private https remotes: injected as https://x-access-token:<token>@host/…
-const GIT_TOKEN = process.env.GIT_TOKEN || '';
+const GIT_TOKEN = process.env.GITDIAGRAM_SERVE_GIT_TOKEN || '';
 // Max age of a cached clone before a fetch is attempted on request (0 = always check)
-const FETCH_INTERVAL_MS = Number(process.env.REPOS_FETCH_INTERVAL_MS || 60_000);
+const FETCH_INTERVAL_MS = Number(process.env.GITDIAGRAM_SERVE_REPOS_FETCH_INTERVAL_MS || 60_000);
 
 function isRemoteUri(input) {
   return /^(https?|git|ssh):\/\//i.test(input) || /^git@[^:]+:/i.test(input);

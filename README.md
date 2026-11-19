@@ -18,7 +18,7 @@ runs anywhere as a plain Node service or Docker container. Designed to plug into
 ```bash
 npm install
 cp .env.example .env   # set your LLM endpoint + key
-npm start              # serves on PORT (default 5002)
+npm start              # serves on GITDIAGRAM_SERVE_PORT (default 5002)
 ```
 
 ## Run with Docker
@@ -26,7 +26,7 @@ npm start              # serves on PORT (default 5002)
 ```bash
 docker build -t gitdiagram-serve .
 docker run -p 5002:5002 \
-  -e LLM_API_KEY=sk-... \
+  -e GITDIAGRAM_SERVE_LLM_API_KEY=sk-... \
   -v /path/to/repo:/repo:ro \
   gitdiagram-serve
 ```
@@ -50,7 +50,7 @@ docker run -p 5002:5002 \
 }
 ```
 Local paths are analyzed in place. Remote git URIs are cloned **once** into
-`REPOS_CACHE_DIR` (default `~/.cache/gitdiagram-serve/repos`; set to `/repos` in
+`GITDIAGRAM_SERVE_REPOS_CACHE_DIR` (default `~/.cache/gitdiagram-serve/repos`; set to `/repos` in
 Docker, a persistent named volume) and reused;
 on later requests the cache is checked against upstream via `git ls-remote`
 and updated only when new commits exist.

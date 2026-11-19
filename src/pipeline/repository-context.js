@@ -4,8 +4,8 @@
  * bounded character budget.
  */
 
-export const MAX_SOURCE_CHARACTERS = Number(process.env.MAX_SOURCE_CHARS || 48_000);
-export const MAX_SOURCE_FILES = Number(process.env.MAX_SOURCE_FILES || 12);
+export const MAX_SOURCE_CHARACTERS = Number(process.env.GITDIAGRAM_SERVE_MAX_SOURCE_CHARS || 48_000);
+export const MAX_SOURCE_FILES = Number(process.env.GITDIAGRAM_SERVE_MAX_SOURCE_FILES || 12);
 export const MAX_SOURCE_FILE_BYTES = 512_000;
 
 const SKIP_DIRS = /(^|\/)(node_modules|dist|build|out|\.next|coverage|vendor|target|__pycache__|\.git)(\/|$)/;

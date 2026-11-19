@@ -13,7 +13,7 @@
 import http from 'node:http';
 import { analyzeRepository } from './pipeline/index.js';
 
-const PORT = Number(process.env.PORT || 5002);
+const PORT = Number(process.env.GITDIAGRAM_SERVE_PORT || 5002);
 
 function sendJson(res, status, body) {
   const payload = JSON.stringify(body);

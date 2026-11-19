@@ -8,8 +8,8 @@ import { execFileSync, spawn } from 'node:child_process';
 
 // Point the cache at a temp dir BEFORE importing the module under test.
 const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'gds-cache-'));
-process.env.REPOS_CACHE_DIR = tmp;
-process.env.REPOS_FETCH_INTERVAL_MS = '0'; // check upstream on every request
+process.env.GITDIAGRAM_SERVE_REPOS_CACHE_DIR = tmp;
+process.env.GITDIAGRAM_SERVE_REPOS_FETCH_INTERVAL_MS = '0'; // check upstream on every request
 
 const { resolveRepository } = await import('../src/pipeline/repo-read.js');
 

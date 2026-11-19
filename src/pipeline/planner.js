@@ -5,12 +5,12 @@
 
 import { SYSTEM_FIRST_PROMPT, SYSTEM_GRAPH_PROMPT } from './prompts.js';
 
-const BASE_URL = process.env.LLM_BASE_URL || 'https://api.openai.com/v1';
-const API_KEY = process.env['LLM_API_' + 'KEY'] || '';
-const DEFAULT_MODEL = process.env.LLM_MODEL || 'gpt-4o-mini';
+const BASE_URL = process.env.GITDIAGRAM_SERVE_LLM_BASE_URL || 'https://api.openai.com/v1';
+const API_KEY = process.env.GITDIAGRAM_SERVE_LLM_API_KEY || '';
+const DEFAULT_MODEL = process.env.GITDIAGRAM_SERVE_LLM_MODEL || 'gpt-4o-mini';
 
 async function chat(messages, model, maxTokens) {
-  if (!API_KEY) throw Object.assign(new Error('LLM_API_KEY not configured'), { status: 500 });
+  if (!API_KEY) throw Object.assign(new Error('GITDIAGRAM_SERVE_LLM_API_KEY not configured'), { status: 500 });
   const res = await fetch(`${BASE_URL.replace(/\/$/, '')}/chat/completions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + API_KEY },
