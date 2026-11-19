@@ -35,6 +35,30 @@ function extractTag(text, tag) {
   return m ? m[1].trim() : text.trim();
 }
 
+/**
+ * Extract the first balanced {...} block from text — LLMs frequently wrap
+ * JSON in fences or add prose despite instructions.
+ */
+function extractJson(raw) {
+  const trimmed = raw.trim();
+  const fence = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fence ? fence[1] : trimmed;
+  const start = candidate.indexOf('{');
+  if (start === -1) return null;
+  let depth = 0, inStr = false, esc = false;
+  for (let i = start; i < candidate.length; i++) {
+    const ch = candidate[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === '\\') esc = true;
+      else if (ch === '"') inStr = false;
+    } else if (ch === '"') inStr = true;
+    else if (ch === '{') depth++;
+    else if (ch === '}') { depth--; if (depth === 0) return candidate.slice(start, i + 1); }
+  }
+  return null;
+}
+
 export async function generateExplanation(sourceContext, options = {}) {
   const model = options.model || DEFAULT_MODEL;
   const user = `<file_tree>\n${sourceContext.fileTree}\n</file_tree>\n\n<readme>\n${sourceContext.readme}\n</readme>\n\n<source_files>\n${sourceContext.sourceIndex}\n\n${sourceContext.sourceFiles}\n</source_files>`;
@@ -54,11 +78,16 @@ export async function generateGraph(explanation, options = {}) {
     4096,
   );
   const raw = extractTag(text, 'graph');
+  const jsonText = extractJson(raw);
   let graph;
   try {
-    graph = JSON.parse(raw);
-  } catch {
-    throw Object.assign(new Error('LLM returned invalid graph JSON'), { status: 502 });
+    if (!jsonText) throw new Error('no JSON object found');
+    graph = JSON.parse(jsonText);
+  } catch (err) {
+    throw Object.assign(
+      new Error(`LLM returned invalid graph JSON (${err.message}): ${jsonText ? jsonText.slice(0, 200) : raw.slice(0, 200)}`),
+      { status: 502 },
+    );
   }
   if (!Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) {
     throw Object.assign(new Error('Graph missing nodes/edges arrays'), { status: 502 });
