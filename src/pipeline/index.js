@@ -1,7 +1,7 @@
 /**
  * Pipeline orchestrator — ported from gitdiagram src/server/generate/.
  *
- * analyzeRepository(repoPath, options):
+ * analyzeRepository(repoRef, options):
  *   1. read repo (git ls-files, HEAD, README)
  *   2. rank + select sampled source files, build SOURCE INDEX
  *   3. LLM pass 1: prose architecture explanation

@@ -39,11 +39,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && req.url === '/v1/analyze') {
       const body = await readBody(req);
-      const repoRef = body.repo ?? body.repoPath; // repoPath kept as legacy alias
-      if (!repoRef || typeof repoRef !== 'string') {
+      if (!body.repo || typeof body.repo !== 'string') {
         return sendJson(res, 400, { ok: false, error: 'repo (string) is required — local path, file:// URI, or git URI' });
       }
-      const result = await analyzeRepository(repoRef, body.options || {});
+      const result = await analyzeRepository(body.repo, body.options || {});
       return sendJson(res, 200, { ok: true, ...result });
     }
     return sendJson(res, 404, { ok: false, error: 'Not found' });
