@@ -10,6 +10,7 @@
  * Remote URIs are cloned once into GITDIAGRAM_SERVE_REPOS_CACHE_DIR and re-checked via git fetch.
  */
 
+import './env.js';
 import http from 'node:http';
 import { analyzeRepository } from './pipeline/index.js';
 

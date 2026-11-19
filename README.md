@@ -21,6 +21,11 @@ cp .env.example .env   # set your LLM endpoint + key
 npm start              # serves on GITDIAGRAM_SERVE_PORT (default 5002)
 ```
 
+`npm start` loads `.env` from the repo root automatically (zero-dependency
+loader in `src/env.js`); real environment variables take precedence over
+`.env` values. Prerequisite: `git` on PATH (used to read local repos and
+clone remote URIs).
+
 ## Run with Docker
 
 ```bash
