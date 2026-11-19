@@ -4,9 +4,10 @@
  *
  * Endpoints:
  *   GET  /healthz
- *   POST /v1/analyze   { repoPath, options? } -> { ok, repo, explanation, graph, mermaid, usage }
+ *   POST /v1/analyze   { repo, options? } -> { ok, repo, explanation, graph, mermaid, usage }
  *
- * Env: PORT, LLM_BASE_URL, LLM_API_KEY, LLM_MODEL
+ * `repo` accepts a local path, file:// URI, or remote git URI (https/git/ssh).
+ * Remote URIs are cloned once into REPOS_CACHE_DIR and re-checked via git fetch.
  */
 
 import http from 'node:http';
@@ -38,10 +39,11 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && req.url === '/v1/analyze') {
       const body = await readBody(req);
-      if (!body.repoPath || typeof body.repoPath !== 'string') {
-        return sendJson(res, 400, { ok: false, error: 'repoPath (string) is required' });
+      const repoRef = body.repo ?? body.repoPath; // repoPath kept as legacy alias
+      if (!repoRef || typeof repoRef !== 'string') {
+        return sendJson(res, 400, { ok: false, error: 'repo (string) is required — local path, file:// URI, or git URI' });
       }
-      const result = await analyzeRepository(body.repoPath, body.options || {});
+      const result = await analyzeRepository(repoRef, body.options || {});
       return sendJson(res, 200, { ok: true, ...result });
     }
     return sendJson(res, 404, { ok: false, error: 'Not found' });

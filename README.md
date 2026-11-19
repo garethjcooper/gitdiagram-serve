@@ -8,6 +8,11 @@ Ported from the core pipeline of [gitdiagram](https://github.com/ahmedkhaleel200
 runs anywhere as a plain Node service or Docker container. Designed to plug into
 [architxt](https://github.com/garethjcooper/architxt) the same way docling does.
 
+## Prerequisites
+
+- Node.js >= 20
+- **git** on the PATH (used for `ls-files`, and for clone/fetch/ls-remote when analyzing remote URIs). Installed automatically in the Docker image; required on the host when running via npm.
+
 ## Run with npm
 
 ```bash
@@ -36,19 +41,24 @@ docker run -p 5002:5002 \
 ### `POST /v1/analyze`
 ```json
 {
-  "repoPath": "/repo",            // local path to a git checkout (required)
+  "repo": "https://github.com/org/repo",   // or "/local/path", "file:///local/path", "git@host:org/repo.git"
   "options": {
-    "maxSourceFiles": 12,         // sampled source files fed to the LLM
-    "maxSourceChars": 48000,      // total char budget for sampled sources
-    "model": "gpt-4o-mini"        // optional override of LLM_MODEL
+    "maxSourceFiles": 12,
+    "maxSourceChars": 48000,
+    "model": "gpt-4o-mini"
   }
 }
 ```
+Local paths are analyzed in place. Remote git URIs are cloned **once** into
+`REPOS_CACHE_DIR` (default `/repos`, a persistent volume in Docker) and reused;
+on later requests the cache is checked against upstream via `git ls-remote`
+and updated only when new commits exist.
+
 Response:
 ```json
 {
   "ok": true,
-  "repo": { "path": "/repo", "head": "abc123...", "branch": "main" },
+  "repo": { "path": "/repos/myrepo-abc123…", "head": "abc123...", "branch": "main", "source": "cache-current", "remoteUri": "https://…" },
   "explanation": "...",           // prose architecture brief
   "graph": { "nodes": [...], "edges": [...] },
   "mermaid": "graph TD\n  ...",

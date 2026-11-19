@@ -9,21 +9,21 @@
  *   5. compile + validate Mermaid
  */
 
-import { readRepository } from './repo-read.js';
+import { resolveRepository } from './repo-read.js';
 import { prepareRepositoryContext } from './repository-context.js';
 import { fetchSourceContext } from './source-context.js';
 import { generateExplanation, generateGraph } from './planner.js';
 import { compileMermaid } from './mermaid.js';
 
-export async function analyzeRepository(repoPath, options = {}) {
-  const repo = await readRepository(repoPath);
+export async function analyzeRepository(repoRef, options = {}) {
+  const repo = await resolveRepository(repoRef);
   const context = prepareRepositoryContext(repo);
   const sourceContext = await fetchSourceContext(repo, context);
   const explanation = await generateExplanation(sourceContext, options);
   const graph = await generateGraph(explanation, options);
   const mermaid = compileMermaid(graph);
   return {
-    repo: { path: repo.path, head: repo.head, branch: repo.branch },
+    repo: { path: repo.path, head: repo.head, branch: repo.branch, source: repo.source, remoteUri: repo.remoteUri ?? null },
     explanation,
     graph,
     mermaid,
