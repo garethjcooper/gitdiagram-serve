@@ -13,6 +13,7 @@ import { resolveRepository } from './repo-read.js';
 import { prepareRepositoryContext } from './repository-context.js';
 import { fetchSourceContext } from './source-context.js';
 import { collectDeterministicFacts, formatDeterministicFacts } from './deterministic.js';
+import { stampEdgeProvenance } from './provenance.js';
 import { generateExplanation, generateGraph } from './planner.js';
 import { compileMermaid } from './mermaid.js';
 
@@ -33,6 +34,8 @@ export async function analyzeRepository(repoRef, options = {}, onProgress = () =
   explanation.deterministicFacts = sourceContext.deterministicFacts;
   const graph = await generateGraph(explanation, options);
   onProgress('graph-done', { nodes: graph.nodes.length, edges: graph.edges.length, promptTokens: graph.usage.promptTokens, completionTokens: graph.usage.completionTokens });
+  const detEdges = stampEdgeProvenance(graph, detFacts);
+  onProgress('provenance-stamped', { deterministicEdges: detEdges });
   const mermaid = compileMermaid(graph);
   onProgress('mermaid-compiled', { lines: mermaid.split('\n').length, totalMs: Date.now() - t0 });
   return {
@@ -40,7 +43,7 @@ export async function analyzeRepository(repoRef, options = {}, onProgress = () =
     explanation,
     // The graph itself is internal only (Mermaid is compiled from it); the
     // response carries just the counts so callers can log/report size.
-    graphStats: { nodes: graph.nodes.length, edges: graph.edges.length },
+    graphStats: { nodes: graph.nodes.length, edges: graph.edges.length, deterministicEdges: graph.edges.filter((e) => e.source === 'deterministic').length },
     mermaid,
     usage: { ...explanation.usage, ...graph.usage },
   };

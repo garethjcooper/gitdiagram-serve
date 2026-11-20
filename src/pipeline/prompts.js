@@ -27,7 +27,7 @@ export const SYSTEM_GRAPH_PROMPT = `You are an architecture graph planner. Trans
 
 {
   "nodes": [{ "id": "kebab-case", "label": "Name", "path": "exact repo path or null for external", "group": "subsystem name or null" }],
-  "edges": [{ "from": "node id", "to": "node id", "type"?: "calls|sends|reads|writes|depends-on (only with edge vocabulary on)", "label": "short phrase, max 4 words", "dashed": true|false, "evidencePath": "path or null" }]
+  "edges": [{ "from": "node id", "to": "node id", "type"?: "calls|sends|reads|writes|depends-on (only with edge vocabulary on)", "label": "short phrase, max 4 words", "dashed": true|false, "evidencePath": "path or null", "source"?: "deterministic|llm" }]
 }
 
 Rules:
