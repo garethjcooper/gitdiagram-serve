@@ -8,6 +8,13 @@ import { SYSTEM_FIRST_PROMPT, SYSTEM_GRAPH_PROMPT, withEdgeVocabulary } from './
 const BASE_URL = process.env.GITDIAGRAM_SERVE_LLM_BASE_URL || 'https://api.openai.com/v1';
 const API_KEY = process.env.GITDIAGRAM_SERVE_LLM_API_KEY || '';
 const DEFAULT_MODEL = process.env.GITDIAGRAM_SERVE_LLM_MODEL || 'gpt-4o-mini';
+// Sampling temperature for LLM calls. Default 0.0 (deterministic); set e.g.
+// GITDIAGRAM_SERVE_LLM_TEMPERATURE=0.7. Invalid values fall back to 0.0.
+export function resolveTemperature(raw) {
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : 0.0;
+}
+const TEMPERATURE = resolveTemperature(process.env.GITDIAGRAM_SERVE_LLM_TEMPERATURE);
 // When on (any value other than '0'/'false'), both planner prompts get the
 // architxt-style edge/relationship label vocabulary appended. Default off.
 const EDGE_VOCABULARY = !['', '0', 'false', 'off', 'no'].includes(
@@ -21,7 +28,7 @@ async function chat(messages, model, maxTokens) {
   const res = await fetch(`${BASE_URL.replace(/\/$/, '')}/chat/completions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + API_KEY },
-    body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature: 0.2 }),
+    body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature: TEMPERATURE }),
   });
   if (!res.ok) {
     const text = await res.text().catch(() => '');

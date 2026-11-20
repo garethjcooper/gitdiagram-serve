@@ -77,6 +77,8 @@ Errors follow `{ "ok": false, "error": "..." }` with HTTP 400/500.
 
 ## Prompt options
 
+- `GITDIAGRAM_SERVE_LLM_TEMPERATURE` — sampling temperature for both LLM
+  planner passes. Default `0.0` (deterministic); invalid values fall back to `0.0`.
 - `GITDIAGRAM_SERVE_EDGE_VOCABULARY` — when set to `1`/`true`/`on`, both LLM
   planner prompts get an "Edge/Relationship vocabulary" fragment appended that
   guides relationship labels to the architxt standard vocabulary:

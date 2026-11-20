@@ -51,3 +51,13 @@ test('withEdgeVocabulary appends the architxt-style label vocabulary', async () 
   assert.equal(SYSTEM_GRAPH_PROMPT.includes('### Edge/Relationship vocabulary'), false);
   assert.ok(EDGE_VOCABULARY_FRAGMENT.includes('`type`') && EDGE_VOCABULARY_FRAGMENT.includes('max 4 words'));
 });
+
+test('resolveTemperature defaults to 0.0 and parses numeric env values', async () => {
+  const { resolveTemperature } = await import('../src/pipeline/planner.js');
+  assert.equal(resolveTemperature(undefined), 0.0);
+  assert.equal(resolveTemperature(''), 0.0);
+  assert.equal(resolveTemperature('junk'), 0.0);
+  assert.equal(resolveTemperature('0'), 0.0);
+  assert.equal(resolveTemperature('0.7'), 0.7);
+  assert.equal(resolveTemperature(1), 1);
+});
