@@ -66,7 +66,7 @@ Response:
   "ok": true,
   "repo": { "path": "/repos/myrepo-abc123…", "head": "abc123...", "branch": "main", "source": "cache-current", "remoteUri": "https://…" },
   "explanation": "...",           // prose architecture brief
-  "graph": { "nodes": [...], "edges": [...] },
+  "graphStats": { "nodes": 0, "edges": 0 },   // counts only — the graph itself is not returned
   "mermaid": "graph TD\n  ...",
   "usage": { "promptTokens": 0, "completionTokens": 0 }
 }

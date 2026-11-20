@@ -4,7 +4,7 @@
  *
  * Endpoints:
  *   GET  /healthz
- *   POST /v1/analyze   { repo, options? } -> { ok, repo, explanation, graph, mermaid, usage }
+ *   POST /v1/analyze   { repo, options? } -> { ok, repo, explanation, graphStats, mermaid, usage }
  *
  * `repo` accepts a local path, file:// URI, or remote git URI (https/git/ssh).
  * Remote URIs are cloned once into GITDIAGRAM_SERVE_REPOS_CACHE_DIR and re-checked via git fetch.
@@ -58,7 +58,7 @@ const server = http.createServer(async (req, res) => {
       const onProgress = (stage, extra) => log('info', `analyze #${id} ${stage}`, extra);
       try {
         const result = await analyzeRepository(body.repo, body.options || {}, onProgress);
-        log('info', `analyze #${id} done in ${Date.now() - t0}ms`, { repo: body.repo, source: result.repo.source, nodes: result.graph.nodes?.length, edges: result.graph.edges?.length });
+        log('info', `analyze #${id} done in ${Date.now() - t0}ms`, { repo: body.repo, source: result.repo.source, nodes: result.graphStats?.nodes, edges: result.graphStats?.edges });
         return sendJson(res, 200, { ok: true, ...result });
       } catch (err) {
         log('error', `analyze #${id} failed in ${Date.now() - t0}ms`, { repo: body.repo, error: err.message });

@@ -33,7 +33,9 @@ export async function analyzeRepository(repoRef, options = {}, onProgress = () =
   return {
     repo: { path: repo.path, head: repo.head, branch: repo.branch, commitDate: repo.commitDate ?? null, authors: repo.authors ?? [], source: repo.source, remoteUri: repo.remoteUri ?? null },
     explanation,
-    graph,
+    // The graph itself is internal only (Mermaid is compiled from it); the
+    // response carries just the counts so callers can log/report size.
+    graphStats: { nodes: graph.nodes.length, edges: graph.edges.length },
     mermaid,
     usage: { ...explanation.usage, ...graph.usage },
   };
