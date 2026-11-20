@@ -19,9 +19,26 @@ test('compileMermaid emits valid structure and drops dangling edges', () => {
   const md = compileMermaid(graph);
   assert.match(md, /^graph TD/);
   assert.match(md, /subgraph n_server\["Server"\]/);
-  assert.match(md, /n_ui -->\|calls\| n_api/);
-  assert.match(md, /n_api -\.->\|queries\| n_database/);
+  assert.match(md, /n_ui -->\|"calls"\| n_api/);
+  assert.match(md, /n_api -\.->\|"queries"\| n_db/);
   assert.doesNotMatch(md, /ghost/);
+  // aligned with upstream: file hints in labels, tone classDefs + assignments
+  assert.match(md, /n_api\["API<br\/>\[api\.js\]"\]/);
+  assert.match(md, /classDef toneAmber /);
+  assert.match(md, /class n_\w+(,n_\w+)* tone\w+/);
+});
+
+test('compileMermaid renders database shape and known-path repair', () => {
+  const graph = {
+    nodes: [
+      { id: 'db', label: 'Store', type: 'database', path: './db/store.sql', shape: 'database' },
+    ],
+    edges: [],
+  };
+  const md = compileMermaid(graph, { knownPaths: new Set(['db/store.sql']) });
+  // node ids come from node.id ('db' here), labels only affect the fallback
+  assert.match(md, /n_db\[\("Store<br\/>database"\)\]/);
+  assert.match(md, /class n_db toneAmber/);
 });
 
 test('source ranking prefers manifests and entry files, skips node_modules', () => {
