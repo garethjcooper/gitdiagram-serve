@@ -1,0 +1,125 @@
+/**
+ * Deterministic import/export pre-pass.
+ *
+ * Pattern borrowed from graphify's AST extraction (EXTRACTED edges), but
+ * implemented as a zero-dep regex scan so gds keeps its zero-dependency
+ * constraint. Scans the head of each source file for static/dynamic
+ * import/export/require statements and resolves relative specifiers
+ * against the repo file list. Bare specifiers are reported as external
+ * packages.
+ *
+ * The output is injected into the planner prompts as verified facts
+ * (see prompts.js DETERMINISTIC_PREPASS_RULE) so the LLM plans on top of
+ * them instead of re-deriving them.
+ */
+
+import path from 'node:path';
+import { readSourceFile } from './repo-read.js';
+
+const ESM_RE = /\b(?:import|export)\b[^'";]*?\bfrom\s*['"]([^'"]+)['"]/g;
+const SIDE_EFFECT_IMPORT_RE = /\bimport\s*['"]([^'"]+)['"]/g;
+const CJS_REQUIRE_RE = /\brequire\(\s*['"]([^'"]+)['"]\s*\)/g;
+const DYNAMIC_IMPORT_RE = /\bimport\(\s*['"]([^'"]+)['"]\s*\)/g;
+
+const SOURCE_EXT_RE = /\.(mjs|cjs|js|ts|tsx|jsx)$/i;
+const RESOLVE_EXTS = ['', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.json'];
+const RESOLVE_INDEX = ['index.js', 'index.mjs', 'index.cjs', 'index.ts', 'index.tsx', 'index.jsx'];
+
+/** Bare specifier → package name ('@scope/name' or 'name'). */
+export function packageNameOf(spec) {
+  const parts = spec.split('/');
+  return spec.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0];
+}
+
+/** Resolve a relative specifier against the repo file set; null if unresolved or external. */
+export function resolveSpecifier(fromPath, spec, fileSet) {
+  if (!spec.startsWith('.')) return null;
+  const base = path.posix.normalize(path.posix.join(path.posix.dirname(fromPath), spec));
+  for (const ext of RESOLVE_EXTS) if (fileSet.has(base + ext)) return base + ext;
+  for (const idx of RESOLVE_INDEX) {
+    const p = path.posix.join(base, idx);
+    if (fileSet.has(p)) return p;
+  }
+  return null;
+}
+
+/**
+ * Pure core: extract import facts from one file's content.
+ * @returns {{internal: Array<{from,to,kind}>, external: Array<{from,package,kind}>}}
+ */
+export function extractImportFacts(fromPath, content, fileSet) {
+  const internal = new Map();
+  const external = new Map();
+  const specs = new Map(); // spec -> kind (first match wins)
+  const patterns = [
+    [ESM_RE, (m) => (m[0].startsWith('export') ? 're-export' : 'import')],
+    [SIDE_EFFECT_IMPORT_RE, () => 'import'],
+    [CJS_REQUIRE_RE, () => 'require'],
+    [DYNAMIC_IMPORT_RE, () => 'dynamic-import'],
+  ];
+  for (const [re, kindOf] of patterns) {
+    re.lastIndex = 0;
+    let m;
+    while ((m = re.exec(content))) {
+      if (!specs.has(m[1])) specs.set(m[1], kindOf(m));
+    }
+  }
+  for (const [spec, kind] of specs) {
+    const resolved = resolveSpecifier(fromPath, spec, fileSet);
+    if (resolved && resolved !== fromPath) {
+      const key = `${fromPath} -> ${resolved}`;
+      if (!internal.has(key)) internal.set(key, { from: fromPath, to: resolved, kind });
+    } else if (!spec.startsWith('.')) {
+      const pkg = packageNameOf(spec);
+      const key = `${fromPath} -> ${pkg}`;
+      if (!external.has(key)) external.set(key, { from: fromPath, package: pkg, kind });
+    }
+    // unresolved relative specifiers (e.g. outside the tracked file list) are skipped
+  }
+  return { internal: [...internal.values()], external: [...external.values()] };
+}
+
+/**
+ * Scan the repo's source files (bounded: maxFiles + headBytes per file) and
+ * collect deterministic import facts.
+ */
+export async function collectDeterministicFacts(repo, opts = {}) {
+  const maxFiles = opts.maxFiles ?? 2000;
+  const headBytes = opts.headBytes ?? 8192;
+  const fileSet = new Set(repo.files);
+  const sourceFiles = repo.files.filter((f) => SOURCE_EXT_RE.test(f)).slice(0, maxFiles);
+  const internal = new Map();
+  const external = new Map();
+  for (const f of sourceFiles) {
+    const content = await readSourceFile(repo, f);
+    if (content == null) continue;
+    const facts = extractImportFacts(f, content.slice(0, headBytes), fileSet);
+    for (const x of facts.internal) internal.set(`${x.from} -> ${x.to}`, x);
+    for (const x of facts.external) external.set(`${x.from} -> ${x.package}`, x);
+  }
+  return {
+    internal: [...internal.values()],
+    external: [...external.values()],
+    scannedFiles: sourceFiles.length,
+  };
+}
+
+const MAX_FACT_LINES = 400;
+
+/** Render facts as a prompt block. */
+export function formatDeterministicFacts(facts) {
+  const lines = [
+    'DETERMINISTIC IMPORTS (pre-computed by the tool via regex scan of import/export/require statements — verified facts, not model output):',
+  ];
+  const shown = facts.internal.slice(0, MAX_FACT_LINES);
+  for (const f of shown) {
+    const verb = f.kind === 're-export' ? 're-exports' : f.kind === 'require' ? 'requires' : 'imports';
+    lines.push(`- ${f.from} ${verb} ${f.to}${f.kind === 'dynamic-import' ? ' (dynamic)' : ''}`);
+  }
+  if (facts.internal.length > shown.length) {
+    lines.push(`- … ${facts.internal.length - shown.length} more internal import edges omitted`);
+  }
+  const pkgs = [...new Set(facts.external.map((e) => e.package))].sort();
+  lines.push(`External packages imported: ${pkgs.length ? pkgs.join(', ') : '(none)'}`);
+  return lines.join('\n');
+}
