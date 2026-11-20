@@ -78,7 +78,9 @@ function extractJson(raw) {
 export async function generateExplanation(sourceContext, options = {}) {
   const model = options.model || DEFAULT_MODEL;
   const factsBlock = sourceContext.deterministicFacts ? `\n\n<deterministic_imports>\n${sourceContext.deterministicFacts}\n</deterministic_imports>` : '';
-  const user = `<file_tree>\n${sourceContext.fileTree}\n</file_tree>\n\n<readme>\n${sourceContext.readme}\n</readme>\n\n<source_files>\n${sourceContext.sourceIndex}\n\n${sourceContext.sourceFiles}\n</source_files>${factsBlock}`;
+  const manifestBlock = sourceContext.deployManifests ? `\n\n<deploy_manifests>\n${sourceContext.deployManifests}\n</deploy_manifests>` : '';
+  const envBlock = sourceContext.envKeys ? `\n\n<env_config>\n${sourceContext.envKeys}\n</env_config>` : '';
+  const user = `<file_tree>\n${sourceContext.fileTree}\n</file_tree>\n\n<readme>\n${sourceContext.readme}\n</readme>\n\n<source_files>\n${sourceContext.sourceIndex}\n\n${sourceContext.sourceFiles}\n</source_files>${factsBlock}${manifestBlock}${envBlock}`;
   const { text, usage } = await chat(
     [{ role: 'system', content: FIRST_PROMPT }, { role: 'user', content: user }],
     model,
@@ -91,12 +93,14 @@ export async function generateGraph(explanation, options = {}) {
   const model = options.model || DEFAULT_MODEL;
   const maxTokens = options.maxTokens || 8192;
   const factsBlock = explanation.deterministicFacts ? `\n\n<deterministic_imports>\n${explanation.deterministicFacts}\n</deterministic_imports>` : '';
+  const manifestBlock = explanation.deployManifests ? `\n\n<deploy_manifests>\n${explanation.deployManifests}\n</deploy_manifests>` : '';
+  const envBlock = explanation.envKeys ? `\n\n<env_config>\n${explanation.envKeys}\n</env_config>` : '';
   let lastErr;
   // Two attempts: the graph pass is frequently truncated at low budgets on
   // smaller models — retry once with a larger budget before giving up.
   for (const budget of [maxTokens, 16384]) {
     const { text, usage } = await chat(
-      [{ role: 'system', content: GRAPH_PROMPT }, { role: 'user', content: `<explanation>\n${explanation.text}\n</explanation>${factsBlock}` }],
+      [{ role: 'system', content: GRAPH_PROMPT }, { role: 'user', content: `<explanation>\n${explanation.text}\n</explanation>${factsBlock}${manifestBlock}${envBlock}` }],
       model,
       budget,
     );

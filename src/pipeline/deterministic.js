@@ -123,3 +123,38 @@ export function formatDeterministicFacts(facts) {
   lines.push(`External packages imported: ${pkgs.length ? pkgs.join(', ') : '(none)'}`);
   return lines.join('\n');
 }
+
+const ENV_KEY_RE = /\b(?:process\.env\.|os\.environ\[|getenv\()\s*['"]?([A-Z][A-Z0-9_]*(?:URL|URI|HOST|ENDPOINT|PORT|BASE_URL|API_KEY|TOKEN|ADDR|DSN)[A-Z0-9_]*)['"]?/g;
+const ENV_DECL_RE = /^\s*([A-Z][A-Z0-9_]*(?:URL|URI|HOST|ENDPOINT|PORT|BASE_URL|DSN)[A-Z0-9_]*)\s*[=:]/gm;
+
+/**
+ * Deterministic env/config-key scan: find env var names that look like
+ * external-service coordinates (URLs, hosts, endpoints). These are the keys
+ * the LLM should reference for consumed items marked via "env-config".
+ */
+export function extractEnvKeys(content) {
+  const keys = new Set();
+  for (const re of [ENV_KEY_RE, ENV_DECL_RE]) {
+    re.lastIndex = 0;
+    let m;
+    while ((m = re.exec(content))) keys.add(m[1]);
+  }
+  return [...keys];
+}
+
+export async function collectEnvKeys(repo, opts = {}) {
+  const maxFiles = opts.maxFiles ?? 500;
+  const headBytes = opts.headBytes ?? 8192;
+  const set = new Set();
+  for (const f of repo.files.filter((f) => SOURCE_EXT_RE.test(f) || /\.(env|toml|ini|yaml|yml|json)$/i.test(f)).slice(0, maxFiles)) {
+    const content = await readSourceFile(repo, f);
+    if (content == null) continue;
+    for (const k of extractEnvKeys(content.slice(0, headBytes))) set.add(k);
+  }
+  return [...set].sort();
+}
+
+export function formatEnvKeys(keys) {
+  if (!keys.length) return '';
+  return `ENV/CONFIG KEYS that look like external-service coordinates (pre-computed by the tool): ${keys.join(', ')}`;
+}

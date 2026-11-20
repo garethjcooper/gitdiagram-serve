@@ -56,3 +56,30 @@ test('formatDeterministicFacts renders a stable prompt block header', () => {
   assert.match(out, /a\.js imports b\.js/);
   assert.match(out, /External packages imported: express/);
 });
+
+test('extractEnvKeys finds URL/HOST/ENDPOINT-style keys in code and env decls', async () => {
+  const { extractEnvKeys, formatEnvKeys } = await import('../src/pipeline/deterministic.js');
+  const keys = extractEnvKeys(`
+const u = process.env.LLM_BASE_URL;
+const h = os.environ['HINDSIGHT_HOST'];
+const x = getenv("GOTENBERG_ENDPOINT");
+DATABASE_DSN=postgres://localhost/db
+SOME_RANDOM_THING=1
+`);
+  assert.ok(keys.includes('LLM_BASE_URL'));
+  assert.ok(keys.includes('HINDSIGHT_HOST'));
+  assert.ok(keys.includes('GOTENBERG_ENDPOINT'));
+  assert.ok(keys.includes('DATABASE_DSN'));
+  assert.ok(!keys.includes('SOME_RANDOM_THING'));
+  assert.equal(formatEnvKeys([]), '');
+  assert.match(formatEnvKeys(keys), /ENV\/CONFIG KEYS/);
+});
+
+test('surface schema appears in graph prompt; surface is optional in output', async () => {
+  const { SYSTEM_GRAPH_PROMPT, SYSTEM_FIRST_PROMPT } = await import('../src/pipeline/prompts.js');
+  assert.match(SYSTEM_GRAPH_PROMPT, /"surface"\?:/);
+  assert.match(SYSTEM_GRAPH_PROMPT, /confirmed\|candidate/);
+  assert.match(SYSTEM_GRAPH_PROMPT, /env-config/);
+  assert.match(SYSTEM_FIRST_PROMPT, /EXTERNAL SURFACE summary/);
+  assert.match(SYSTEM_FIRST_PROMPT, /entrypoint \/ library \/ config \/ test \/ worker/);
+});

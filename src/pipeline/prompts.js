@@ -13,6 +13,11 @@ Evidence:
 - Paths establish existence and organization; README establishes documented behavior; source excerpts establish actual imports, calls and data flow. Never infer execution order from filenames.
 - Cite one exact path from the tree for each component. Point a component at the file that implements it, not at an index.ts/mod.rs that only re-exports it.
 - If a <deterministic_imports> block is present, those import edges are verified facts: use them as ground truth for module relationships. Do not contradict them; you may add semantic edges (calls, reads, writes) on top, but never invent an import edge that contradicts the block.
+- Classify each top-level module in your map as one of: entrypoint / library / config / test / worker. Only entrypoints and workers can expose an external interface.
+- Section 5 of your write-up is an EXTERNAL SURFACE summary with exactly three lists:
+  exposed: items the app exposes to external callers (HTTP routes, listening sockets, webhooks, queue consumers, cron jobs) — each with kind, detail (route/socket/queue name), and confidence "confirmed" if a <deploy_manifests> block lists a matching port, else "candidate";
+  consumed: external systems/services this app calls, each with target and via "code" (literal URL in source), "env-config" (URL/host from env var or config key), or "db-config" (stored in DB/settings);
+  If a <deploy_manifests> block is present, reference its exposed ports when claiming a socket is reachable; otherwise mark socket exposure as candidate. Never claim an interface is external-facing without saying which list it is on.
 - <source_files> opens with a SOURCE INDEX computed by the tool, not a model: for each file it read, the repository files that file imports or names anywhere in its text. A relationship is supported only by an excerpted call, a SOURCE INDEX reference, or an explicit README statement. Never connect components because their names or folders suggest it.
 
 Write up to 1,100 words in this order:
@@ -20,6 +25,7 @@ Write up to 1,100 words in this order:
 2. Components, organized by 3-6 real subsystem boundaries where useful. For each: a concise unique name, exact path, and one sentence of responsibility and evidence.
 3. Relationships: one concise "Component A -> Component B: verb; evidence: <exact path>" per supported material relationship. Prefer omitting a relationship over guessing; an important but unshown one may be kept as "evidence: none (inferred)". Keep direction consistent with the verb. Use exactly the same component names as in the component section.
 4. Brief coverage limits: what could not be established from the sampled inputs.
+5. External surface (exposed / consumed lists as defined in the rules).
 
 Do not emit Mermaid or JSON. Return only <explanation>...</explanation>.`;
 
@@ -27,13 +33,18 @@ export const SYSTEM_GRAPH_PROMPT = `You are an architecture graph planner. Trans
 
 {
   "nodes": [{ "id": "kebab-case", "label": "Name", "path": "exact repo path or null for external", "group": "subsystem name or null" }],
-  "edges": [{ "from": "node id", "to": "node id", "type"?: "calls|sends|reads|writes|depends-on (only with edge vocabulary on)", "label": "short phrase, max 4 words", "dashed": true|false, "evidencePath": "path or null", "source"?: "deterministic|llm" }]
+  "edges": [{ "from": "node id", "to": "node id", "type"?: "calls|sends|reads|writes|depends-on (only with edge vocabulary on)", "label": "short phrase, max 4 words", "dashed": true|false, "evidencePath": "path or null", "source"?: "deterministic|llm" }],
+  "surface"?: {
+    "exposed": [{ "kind": "route|socket|webhook|queue|cron", "detail": "e.g. POST /api/v1/documents or :5002", "confidence": "confirmed|candidate" }],
+    "consumed": [{ "target": "system name", "via": "code|env-config|db-config" }]
+  }
 }
 
 Rules:
 - A substantial application usually has 12-24 meaningful nodes; a tiny utility may need only a few. Never invent nodes to reach a count. Limits: 34 nodes, 48 edges.
 - Use only explicit relationships in the brief; preserve direction. Omit isolated components. Do not infer edges from names or folders.
 - If a <deterministic_imports> block is present, treat its import edges as verified: when you emit an edge between files, prefer matching a deterministic import relation (mark its source as "deterministic" when the schema supports it); never emit an import edge contradicting the block. The external package list tells you which nodes are external dependencies (path: null).
+- When emitting the optional "surface" block: copy exposed/consumed items from the explanation's external-surface section. Mark an exposed socket/route "confirmed" only if a <deploy_manifests> block exists and lists a matching port; otherwise "candidate". Consumed items with via env-config should reference keys from an <env_config> block when present.
 - External actors and systems have path: null. Draw inferred relationships as dashed edges.
 - Group nodes with real subsystem names; avoid redundant contains edges.
 
