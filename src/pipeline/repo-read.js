@@ -147,7 +147,7 @@ async function readLocalRepo(abs, source, remoteUri) {
     branch = (await git(abs, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim();
     files = (await git(abs, ['ls-files'])).split('\n').filter(Boolean);
     commitDate = (await git(abs, ['log', '-1', '--format=%cI'])).trim() || null;
-    authors = (await git(abs, ['log', '--format=%an <%ae>', 'HEAD']))
+    authors = (await git(abs, ['log', '--format=%an', 'HEAD']))
       .split('\n').map((s) => s.trim()).filter(Boolean)
       .filter((v, i, a) => a.indexOf(v) === i);
   } catch {
