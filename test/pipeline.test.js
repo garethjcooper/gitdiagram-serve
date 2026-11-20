@@ -48,5 +48,6 @@ test('withEdgeVocabulary appends the architxt-style label vocabulary', async () 
     assert.ok(EDGE_VOCABULARY_FRAGMENT.includes(label), `missing ${label}`);
   }
   // off-mode: prompt unchanged
-  assert.equal(SYSTEM_GRAPH_PROMPT.includes('vocabulary'), false);
+  assert.equal(SYSTEM_GRAPH_PROMPT.includes('### Edge/Relationship vocabulary'), false);
+  assert.ok(EDGE_VOCABULARY_FRAGMENT.includes('`type`') && EDGE_VOCABULARY_FRAGMENT.includes('max 4 words'));
 });

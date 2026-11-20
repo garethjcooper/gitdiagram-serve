@@ -26,7 +26,7 @@ export const SYSTEM_GRAPH_PROMPT = `You are an architecture graph planner. Trans
 
 {
   "nodes": [{ "id": "kebab-case", "label": "Name", "path": "exact repo path or null for external", "group": "subsystem name or null" }],
-  "edges": [{ "from": "node id", "to": "node id", "label": "verb", "dashed": true|false, "evidencePath": "path or null" }]
+  "edges": [{ "from": "node id", "to": "node id", "type"?: "calls|sends|reads|writes|depends-on (only with edge vocabulary on)", "label": "short phrase, max 4 words", "dashed": true|false, "evidencePath": "path or null" }]
 }
 
 Rules:
@@ -38,28 +38,30 @@ Rules:
 Return only <graph>...</graph> containing the JSON.`;
 
 /**
- * Edge/relationship label vocabulary — same wording as architxt's
- * buildEdgeVocabularyFragment (server/src/prompts/edge-vocabulary.js),
- * adapted for our single `label` field instead of a separate `type`.
+ * Edge/relationship type vocabulary — same wording as architxt's
+ * buildEdgeVocabularyFragment (server/src/prompts/edge-vocabulary.js).
  * Appended to both prompts only when GITDIAGRAM_SERVE_EDGE_VOCABULARY is on.
+ * When on, graph edges carry BOTH `type` (one of these verbs — architxt's
+ * standardized edge kind) and `label` (short prose phrase, max 4 words).
  */
 export const EDGE_VOCABULARY_FRAGMENT = `### Edge/Relationship vocabulary
 
-Use only these edge labels for the relationship verb / edge \`label\`. Direction is implicit: each type is expressed from the \`from\` node toward the \`to\` node.
+Use only these edge types for the edge \`type\` field. Direction is implicit: each type is expressed from the \`from\` node toward the \`to\` node.
 
-| Edge label | Direction | Meaning |
+| Edge type | Direction | Meaning |
 |---|---|---|
 | \`calls\` | \`from\` → \`to\` | A calls or invokes a service or interface on B. |
 | \`sends\` | \`from\` → \`to\` | A sends data or an event to B. |
 | \`reads\` | \`from\` → \`to\` | A reads data from B. |
 | \`writes\` | \`from\` → \`to\` | A persists or writes data to B. |
-| \`depends-on\` | \`from\` → \`to\` | A depends on B. Use only when no more specific label applies. |
+| \`depends-on\` | \`from\` → \`to\` | A depends on B. Use only when no more specific type applies. |
 
 Rules:
-- Do not prefix edge labels with any node-state marker.
-- For bidirectional relationships, use the most specific label and mention "bidirectional sync" in the label only if needed.
-- If the source describes "A receives from B", express it as \`B -> A\` with label \`sends\`.
-- Every edge \`from\` and \`to\` must be a node id that appears in the \`nodes\` list.`;
+- Do not prefix edge types with any node-state marker.
+- For bidirectional relationships, use the most specific type and a label like "bidirectional sync".
+- If the source describes "A receives from B", express it as \`B -> A\` with type \`sends\`.
+- Every edge \`from\` and \`to\` must be a node id that appears in the \`nodes\` list.
+- Each edge also has a \`label\`: a short human-readable phrase (max 4 words) describing the specific interaction, e.g. "POST /documents" or "commit metadata". The \`type\` is the kind of relationship; the \`label\` is what specifically flows or happens.`;
 
 /** Append the shared edge vocabulary fragment to a system prompt. */
 export function withEdgeVocabulary(prompt) {

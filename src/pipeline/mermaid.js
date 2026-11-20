@@ -39,7 +39,7 @@ export function compileMermaid(graph) {
     const from = resolve(e.from), to = resolve(e.to);
     if (!from || !to) continue; // drop edges referencing unknown nodes
     const arrow = e.dashed ? '-.->' : '-->';
-    const label = e.label ? `|${mermaidLabel(e.label)}|` : '';
+    const label = e.label ? `|${mermaidLabel(e.label)}|` : (e.type ? `|${mermaidLabel(e.type)}|` : '');
     lines.push(`  ${from} ${arrow}${label} ${to}`);
   }
   return lines.join('\n');
