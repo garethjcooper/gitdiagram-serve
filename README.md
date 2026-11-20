@@ -38,7 +38,7 @@ docker run -p 5002:5002 \
 
 ## API
 
-### `GET /healthz`
+### `GET /health` (alias: `/healthz`)
 ```json
 { "status": "ok" }
 ```

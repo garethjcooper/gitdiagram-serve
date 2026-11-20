@@ -3,7 +3,7 @@
  * gitdiagram-serve — standalone HTTP service.
  *
  * Endpoints:
- *   GET  /healthz
+ *   GET  /health
  *   POST /v1/analyze   { repo, options? } -> { ok, repo, explanation, graphStats, mermaid, usage }
  *
  * `repo` accepts a local path, file:// URI, or remote git URI (https/git/ssh).
@@ -44,7 +44,7 @@ async function readBody(req, limitBytes = 1_000_000) {
 
 const server = http.createServer(async (req, res) => {
   try {
-    if (req.method === 'GET' && req.url === '/healthz') {
+    if (req.method === 'GET' && (req.url === '/health' || req.url === '/healthz')) {
       return sendJson(res, 200, { status: 'ok' });
     }
     if (req.method === 'POST' && req.url === '/v1/analyze') {
