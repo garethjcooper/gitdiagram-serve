@@ -12,6 +12,7 @@ Produce a useful map of the actual product. Preserve entry points, orchestration
 Evidence:
 - Paths establish existence and organization; README establishes documented behavior; source excerpts establish actual imports, calls and data flow. Never infer execution order from filenames.
 - Cite one exact path from the tree for each component. Point a component at the file that implements it, not at an index.ts/mod.rs that only re-exports it.
+- If a <deterministic_imports> block is present, those import edges are verified facts: use them as ground truth for module relationships. Do not contradict them; you may add semantic edges (calls, reads, writes) on top, but never invent an import edge that contradicts the block.
 - <source_files> opens with a SOURCE INDEX computed by the tool, not a model: for each file it read, the repository files that file imports or names anywhere in its text. A relationship is supported only by an excerpted call, a SOURCE INDEX reference, or an explicit README statement. Never connect components because their names or folders suggest it.
 
 Write up to 1,100 words in this order:
@@ -32,6 +33,7 @@ export const SYSTEM_GRAPH_PROMPT = `You are an architecture graph planner. Trans
 Rules:
 - A substantial application usually has 12-24 meaningful nodes; a tiny utility may need only a few. Never invent nodes to reach a count. Limits: 34 nodes, 48 edges.
 - Use only explicit relationships in the brief; preserve direction. Omit isolated components. Do not infer edges from names or folders.
+- If a <deterministic_imports> block is present, treat its import edges as verified: when you emit an edge between files, prefer matching a deterministic import relation (mark its source as "deterministic" when the schema supports it); never emit an import edge contradicting the block. The external package list tells you which nodes are external dependencies (path: null).
 - External actors and systems have path: null. Draw inferred relationships as dashed edges.
 - Group nodes with real subsystem names; avoid redundant contains edges.
 

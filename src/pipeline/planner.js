@@ -77,7 +77,8 @@ function extractJson(raw) {
 
 export async function generateExplanation(sourceContext, options = {}) {
   const model = options.model || DEFAULT_MODEL;
-  const user = `<file_tree>\n${sourceContext.fileTree}\n</file_tree>\n\n<readme>\n${sourceContext.readme}\n</readme>\n\n<source_files>\n${sourceContext.sourceIndex}\n\n${sourceContext.sourceFiles}\n</source_files>`;
+  const factsBlock = sourceContext.deterministicFacts ? `\n\n<deterministic_imports>\n${sourceContext.deterministicFacts}\n</deterministic_imports>` : '';
+  const user = `<file_tree>\n${sourceContext.fileTree}\n</file_tree>\n\n<readme>\n${sourceContext.readme}\n</readme>\n\n<source_files>\n${sourceContext.sourceIndex}\n\n${sourceContext.sourceFiles}\n</source_files>${factsBlock}`;
   const { text, usage } = await chat(
     [{ role: 'system', content: FIRST_PROMPT }, { role: 'user', content: user }],
     model,
@@ -89,12 +90,13 @@ export async function generateExplanation(sourceContext, options = {}) {
 export async function generateGraph(explanation, options = {}) {
   const model = options.model || DEFAULT_MODEL;
   const maxTokens = options.maxTokens || 8192;
+  const factsBlock = explanation.deterministicFacts ? `\n\n<deterministic_imports>\n${explanation.deterministicFacts}\n</deterministic_imports>` : '';
   let lastErr;
   // Two attempts: the graph pass is frequently truncated at low budgets on
   // smaller models — retry once with a larger budget before giving up.
   for (const budget of [maxTokens, 16384]) {
     const { text, usage } = await chat(
-      [{ role: 'system', content: GRAPH_PROMPT }, { role: 'user', content: `<explanation>\n${explanation.text}\n</explanation>` }],
+      [{ role: 'system', content: GRAPH_PROMPT }, { role: 'user', content: `<explanation>\n${explanation.text}\n</explanation>${factsBlock}` }],
       model,
       budget,
     );
