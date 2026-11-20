@@ -7,7 +7,7 @@ import {
   formatDeterministicFacts,
 } from '../src/pipeline/deterministic.js';
 
-const FILES = new Set(['src/index.js', 'src/db.js', 'src/util.js', 'package.json']);
+const FILES = new Set(['src/index.js', 'src/db.js', 'src/util.js', 'src/exports.js', 'package.json']);
 
 test('resolveSpecifier resolves relative paths, extensions and index files', () => {
   assert.equal(resolveSpecifier('src/index.js', './db', FILES), 'src/db.js');
@@ -27,14 +27,14 @@ test('extractImportFacts separates internal, external, dynamic and re-exports', 
 import express from 'express';
 import { helper } from './util';
 import './polyfill';
-export { helper as h } from './util';
+export { helper as h } from './exports';
 const db = require('./db');
 const lazy = () => import('./lazy');
 import('@scope/pkg/mod');
 `;
   const { internal, external } = extractImportFacts('src/index.js', content, FILES);
   const internalTos = internal.map((f) => f.to).sort();
-  assert.deepEqual(internalTos, ['src/db.js', 'src/util.js']);
+  assert.deepEqual(internalTos, ['src/db.js', 'src/exports.js', 'src/util.js']);
   assert.ok(internal.some((f) => f.kind === 're-export'));
   assert.ok(internal.some((f) => f.kind === 'require'));
   assert.deepEqual(external.map((f) => f.package).sort(), ['@scope/pkg', 'express']);
