@@ -10,7 +10,7 @@
 
 import { readSourceFile } from './repo-read.js';
 
-const MANIFEST_RE = /(^|\/)(docker-compose[^/]*\.ya?ml|Dockerfile[^/]*|[^/]*\.k8s\.ya?ml|[^/]*kubernetes[^/]*\.ya?ml|deploy[^/]*\.ya?ml)$/i;
+const MANIFEST_RE = /(^|\/)(docker-compose[^/]*\.ya?ml|[^/]*dockerfile[^/]*|[^/]*\.k8s\.ya?ml|[^/]*kubernetes[^/]*\.ya?ml|deploy[^/]*\.ya?ml)$/i;
 
 /** File paths in the repo that look like deploy manifests. */
 export function findManifestFiles(files) {
@@ -53,7 +53,7 @@ export async function scanDeployManifests(repo, opts = {}) {
     if (content == null) continue;
     for (const p of extractPorts(content.slice(0, maxBytes))) allPorts.add(p);
   }
-  return { files: manifests, exposedPorts: [...allPorts] };
+  return { files: manifests, exposedPorts: [...allPorts].sort((a, b) => a - b) };
 }
 
 /** Render for the prompt. */
