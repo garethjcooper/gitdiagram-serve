@@ -44,7 +44,7 @@ export async function analyzeRepository(repoRef, options = {}, onProgress = () =
   onProgress('graph-done', { nodes: graph.nodes.length, edges: graph.edges.length, promptTokens: graph.usage.promptTokens, completionTokens: graph.usage.completionTokens });
   const detEdges = stampEdgeProvenance(graph, detFacts);
   onProgress('provenance-stamped', { deterministicEdges: detEdges });
-  const mermaid = compileMermaid(graph);
+  const mermaid = compileMermaid(graph, { knownPaths: new Set(repo.files) });
   onProgress('mermaid-compiled', { lines: mermaid.split('\n').length, totalMs: Date.now() - t0 });
   return {
     repo: { path: repo.path, head: repo.head, branch: repo.branch, commitDate: repo.commitDate ?? null, authors: repo.authors ?? [], source: repo.source, remoteUri: repo.remoteUri ?? null },
