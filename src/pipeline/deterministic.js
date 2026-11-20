@@ -104,7 +104,7 @@ export async function collectDeterministicFacts(repo, opts = {}) {
   };
 }
 
-const MAX_FACT_LINES = 400;
+const MAX_FACT_LINES = Number(process.env.GITDIAGRAM_SERVE_MAX_FACT_LINES || 400);
 
 /** Render facts as a prompt block. */
 export function formatDeterministicFacts(facts) {

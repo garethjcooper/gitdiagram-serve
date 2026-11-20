@@ -31,7 +31,8 @@ export async function fetchSourceContext(repo, context) {
   for (const p of context.selectedPaths) {
     const content = await readSourceFile(repo, p);
     if (content == null) continue;
-    const trimmed = content.slice(0, Math.min(content.length, MAX_SOURCE_FILE_BYTES, budget));
+    const maxFileBytes = context.maxFileBytes ?? MAX_SOURCE_FILE_BYTES;
+    const trimmed = content.slice(0, Math.min(content.length, maxFileBytes, budget));
     if (!trimmed.length) continue;
     sampled.push({ path: p, content: trimmed });
     budget -= trimmed.length;

@@ -6,7 +6,7 @@
 
 export const MAX_SOURCE_CHARACTERS = Number(process.env.GITDIAGRAM_SERVE_MAX_SOURCE_CHARS || 48_000);
 export const MAX_SOURCE_FILES = Number(process.env.GITDIAGRAM_SERVE_MAX_SOURCE_FILES || 12);
-export const MAX_SOURCE_FILE_BYTES = 512_000;
+export const MAX_SOURCE_FILE_BYTES = Number(process.env.GITDIAGRAM_SERVE_MAX_SOURCE_FILE_BYTES || 512_000);
 
 const SKIP_DIRS = /(^|\/)(node_modules|dist|build|out|\.next|coverage|vendor|target|__pycache__|\.git)(\/|$)/;
 const ARCH_SOURCE = /\.(ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|rb|php|cs|swift|kt|c|cc|cpp|h|hpp|vue|svelte|sql)$/i;
@@ -43,11 +43,13 @@ export function selectSourcePaths(files, maxFiles = MAX_SOURCE_FILES) {
   return rankSourcePaths(files).slice(0, maxFiles).map((e) => e.path);
 }
 
-export function prepareRepositoryContext(repo) {
+export function prepareRepositoryContext(repo, opts = {}) {
+  const maxFiles = opts.maxSourceFiles ?? MAX_SOURCE_FILES;
+  const maxChars = opts.maxSourceChars ?? MAX_SOURCE_CHARACTERS;
   return {
     fileTree: repo.files.join('\n'),
     readme: repo.readme,
-    selectedPaths: selectSourcePaths(repo.files),
-    maxChars: MAX_SOURCE_CHARACTERS,
+    selectedPaths: selectSourcePaths(repo.files, maxFiles),
+    maxChars,
   };
 }

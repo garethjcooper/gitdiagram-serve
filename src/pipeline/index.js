@@ -23,11 +23,11 @@ export async function analyzeRepository(repoRef, options = {}, onProgress = () =
   onProgress('resolve-repo', { repo: repoRef });
   const repo = await resolveRepository(repoRef);
   onProgress('repo-resolved', { path: repo.path, source: repo.source, head: repo.head, files: repo.files.length });
-  const context = prepareRepositoryContext(repo);
+  const context = prepareRepositoryContext(repo, { maxSourceFiles: options.maxSourceFiles, maxSourceChars: options.maxSourceChars, maxFileBytes: options.maxSourceFileBytes });
   onProgress('context-prepared', { sampledFiles: context.selectedPaths?.length ?? context.selected?.length ?? 'n/a', fileTreeChars: context.fileTree.length });
   const sourceContext = await fetchSourceContext(repo, context);
   onProgress('source-fetched', { sourceIndexChars: sourceContext.sourceIndex.length, sourceFilesChars: sourceContext.sourceFiles.length });
-  const detFacts = await collectDeterministicFacts(repo);
+  const detFacts = await collectDeterministicFacts(repo, { maxFiles: options.maxFactFiles, headBytes: options.maxFactHeadBytes });
   sourceContext.deterministicFacts = formatDeterministicFacts(detFacts);
   onProgress('deterministic-prepass', { internalEdges: detFacts.internal.length, externalPackages: detFacts.external.length, scannedFiles: detFacts.scannedFiles });
   const manifestScan = await scanDeployManifests(repo);

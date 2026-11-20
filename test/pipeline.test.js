@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compileMermaid } from '../src/pipeline/mermaid.js';
-import { rankSourcePaths, selectSourcePaths } from '../src/pipeline/repository-context.js';
+import { rankSourcePaths, selectSourcePaths, prepareRepositoryContext } from '../src/pipeline/repository-context.js';
 
 test('compileMermaid emits valid structure and drops dangling edges', () => {
   const graph = {
@@ -39,6 +39,16 @@ test('compileMermaid renders database shape and known-path repair', () => {
   // node ids come from node.id ('db' here), labels only affect the fallback
   assert.match(md, /n_db\[\("Store<br\/>database"\)\]/);
   assert.match(md, /class n_db toneAmber/);
+});
+
+test('prepareRepositoryContext honours per-request maxSourceFiles/maxSourceChars overrides', () => {
+  const files = Array.from({ length: 30 }, (_, i) => `src/mod${i}/index.ts`);
+  const dflt = prepareRepositoryContext({ files, readme: '' });
+  assert.equal(dflt.selectedPaths.length, 12); // env default
+  assert.equal(dflt.maxChars, 48000);
+  const custom = prepareRepositoryContext({ files, readme: '' }, { maxSourceFiles: 25, maxSourceChars: 120000 });
+  assert.equal(custom.selectedPaths.length, 25);
+  assert.equal(custom.maxChars, 120000);
 });
 
 test('source ranking prefers manifests and entry files, skips node_modules', () => {

@@ -48,8 +48,12 @@ docker run -p 5002:5002 \
 {
   "repo": "https://github.com/org/repo",   // or "/local/path", "file:///local/path", "git@host:org/repo.git"
   "options": {
-    "maxSourceFiles": 12,
-    "maxSourceChars": 48000,
+    "maxSourceFiles": 12,        // override GITDIAGRAM_SERVE_MAX_SOURCE_FILES for this call
+    "maxSourceChars": 48000,     // override GITDIAGRAM_SERVE_MAX_SOURCE_CHARS
+    "maxSourceFileBytes": 512000, // override GITDIAGRAM_SERVE_MAX_SOURCE_FILE_BYTES
+    "maxFactFiles": 2000,        // files scanned by the deterministic import pre-pass
+    "maxFactHeadBytes": 8192,    // head bytes read per file in the pre-pass
+    "maxTokens": 8192,           // first-attempt completion budget for the graph pass (retried at 16384)
     "model": "gpt-4o-mini"
   }
 }
@@ -88,4 +92,9 @@ Errors follow `{ "ok": false, "error": "..." }` with HTTP 400/500.
 
 ## Configuration (env)
 
-See [.env.example](.env.example).
+See [.env.example](.env.example). Sampling caps (also overridable per request via `options`, see above):
+
+- `GITDIAGRAM_SERVE_MAX_SOURCE_FILES` — files sampled for the LLM (default 12)
+- `GITDIAGRAM_SERVE_MAX_SOURCE_CHARS` — total character budget across sampled files (default 48000)
+- `GITDIAGRAM_SERVE_MAX_SOURCE_FILE_BYTES` — per-file byte cap (default 512000)
+- `GITDIAGRAM_SERVE_MAX_FACT_LINES` — deterministic import facts injected into the prompt (default 400)
