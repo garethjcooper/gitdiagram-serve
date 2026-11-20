@@ -73,6 +73,17 @@ Response:
 ```
 Errors follow `{ "ok": false, "error": "..." }` with HTTP 400/500.
 
+---
+
+## Prompt options
+
+- `GITDIAGRAM_SERVE_EDGE_VOCABULARY` — when set to `1`/`true`/`on`, both LLM
+  planner prompts get an "Edge/Relationship vocabulary" fragment appended that
+  guides relationship labels to the architxt standard vocabulary:
+  `calls`, `sends`, `reads`, `writes`, `depends-on` (same wording as architxt's
+  `buildEdgeVocabularyFragment`). When unset or `0`/`false`/`off` (default),
+  the prompts are used exactly as written.
+
 ## Configuration (env)
 
 See [.env.example](.env.example).

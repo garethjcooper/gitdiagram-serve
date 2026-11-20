@@ -3,11 +3,18 @@
  * Replaces gitdiagram's openai.ts/model-config.ts (no provider lock-in).
  */
 
-import { SYSTEM_FIRST_PROMPT, SYSTEM_GRAPH_PROMPT } from './prompts.js';
+import { SYSTEM_FIRST_PROMPT, SYSTEM_GRAPH_PROMPT, withEdgeVocabulary } from './prompts.js';
 
 const BASE_URL = process.env.GITDIAGRAM_SERVE_LLM_BASE_URL || 'https://api.openai.com/v1';
 const API_KEY = process.env.GITDIAGRAM_SERVE_LLM_API_KEY || '';
 const DEFAULT_MODEL = process.env.GITDIAGRAM_SERVE_LLM_MODEL || 'gpt-4o-mini';
+// When on (any value other than '0'/'false'), both planner prompts get the
+// architxt-style edge/relationship label vocabulary appended. Default off.
+const EDGE_VOCABULARY = !['', '0', 'false', 'off', 'no'].includes(
+  String(process.env.GITDIAGRAM_SERVE_EDGE_VOCABULARY ?? '').toLowerCase(),
+);
+const FIRST_PROMPT = EDGE_VOCABULARY ? withEdgeVocabulary(SYSTEM_FIRST_PROMPT) : SYSTEM_FIRST_PROMPT;
+const GRAPH_PROMPT = EDGE_VOCABULARY ? withEdgeVocabulary(SYSTEM_GRAPH_PROMPT) : SYSTEM_GRAPH_PROMPT;
 
 async function chat(messages, model, maxTokens) {
   if (!API_KEY) throw Object.assign(new Error('GITDIAGRAM_SERVE_LLM_API_KEY not configured'), { status: 500 });
@@ -65,7 +72,7 @@ export async function generateExplanation(sourceContext, options = {}) {
   const model = options.model || DEFAULT_MODEL;
   const user = `<file_tree>\n${sourceContext.fileTree}\n</file_tree>\n\n<readme>\n${sourceContext.readme}\n</readme>\n\n<source_files>\n${sourceContext.sourceIndex}\n\n${sourceContext.sourceFiles}\n</source_files>`;
   const { text, usage } = await chat(
-    [{ role: 'system', content: SYSTEM_FIRST_PROMPT }, { role: 'user', content: user }],
+    [{ role: 'system', content: FIRST_PROMPT }, { role: 'user', content: user }],
     model,
     4096,
   );
@@ -80,7 +87,7 @@ export async function generateGraph(explanation, options = {}) {
   // smaller models — retry once with a larger budget before giving up.
   for (const budget of [maxTokens, 16384]) {
     const { text, usage } = await chat(
-      [{ role: 'system', content: SYSTEM_GRAPH_PROMPT }, { role: 'user', content: `<explanation>\n${explanation.text}\n</explanation>` }],
+      [{ role: 'system', content: GRAPH_PROMPT }, { role: 'user', content: `<explanation>\n${explanation.text}\n</explanation>` }],
       model,
       budget,
     );

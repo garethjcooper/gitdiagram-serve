@@ -38,3 +38,15 @@ test('source ranking prefers manifests and entry files, skips node_modules', () 
   assert.equal(selectSourcePaths(files, 2).length, 2);
   assert.ok(ranked.indexOf('package.json') < ranked.indexOf('src/util/helper.js'));
 });
+
+test('withEdgeVocabulary appends the architxt-style label vocabulary', async () => {
+  const { withEdgeVocabulary, EDGE_VOCABULARY_FRAGMENT, SYSTEM_GRAPH_PROMPT } = await import('../src/pipeline/prompts.js');
+  const out = withEdgeVocabulary(SYSTEM_GRAPH_PROMPT);
+  assert.ok(out.startsWith(SYSTEM_GRAPH_PROMPT));
+  assert.ok(out.includes('### Edge/Relationship vocabulary'));
+  for (const label of ['`calls`', '`sends`', '`reads`', '`writes`', '`depends-on`']) {
+    assert.ok(EDGE_VOCABULARY_FRAGMENT.includes(label), `missing ${label}`);
+  }
+  // off-mode: prompt unchanged
+  assert.equal(SYSTEM_GRAPH_PROMPT.includes('vocabulary'), false);
+});

@@ -36,3 +36,32 @@ Rules:
 - Group nodes with real subsystem names; avoid redundant contains edges.
 
 Return only <graph>...</graph> containing the JSON.`;
+
+/**
+ * Edge/relationship label vocabulary — same wording as architxt's
+ * buildEdgeVocabularyFragment (server/src/prompts/edge-vocabulary.js),
+ * adapted for our single `label` field instead of a separate `type`.
+ * Appended to both prompts only when GITDIAGRAM_SERVE_EDGE_VOCABULARY is on.
+ */
+export const EDGE_VOCABULARY_FRAGMENT = `### Edge/Relationship vocabulary
+
+Use only these edge labels for the relationship verb / edge \`label\`. Direction is implicit: each type is expressed from the \`from\` node toward the \`to\` node.
+
+| Edge label | Direction | Meaning |
+|---|---|---|
+| \`calls\` | \`from\` → \`to\` | A calls or invokes a service or interface on B. |
+| \`sends\` | \`from\` → \`to\` | A sends data or an event to B. |
+| \`reads\` | \`from\` → \`to\` | A reads data from B. |
+| \`writes\` | \`from\` → \`to\` | A persists or writes data to B. |
+| \`depends-on\` | \`from\` → \`to\` | A depends on B. Use only when no more specific label applies. |
+
+Rules:
+- Do not prefix edge labels with any node-state marker.
+- For bidirectional relationships, use the most specific label and mention "bidirectional sync" in the label only if needed.
+- If the source describes "A receives from B", express it as \`B -> A\` with label \`sends\`.
+- Every edge \`from\` and \`to\` must be a node id that appears in the \`nodes\` list.`;
+
+/** Append the shared edge vocabulary fragment to a system prompt. */
+export function withEdgeVocabulary(prompt) {
+  return `${prompt}\n\n${EDGE_VOCABULARY_FRAGMENT}`;
+}
