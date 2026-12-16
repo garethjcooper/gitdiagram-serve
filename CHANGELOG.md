@@ -2,6 +2,11 @@
 
 All notable changes to gitdiagram-serve. Versions follow [SemVer](https://semver.org/).
 
+## [0.2.1] — 2026-12-16
+
+### Fixed
+- Dockerfile: install `ca-certificates` and run `update-ca-certificates` in the final image. The `node:20-slim` base previously shipped git without a public CA bundle, so every HTTPS clone (including public hosts like github.com) failed with `server certificate verification failed. CAfile: none`.
+
 ## [0.2.0] — 2026-11-23
 
 First tagged release. Standalone HTTP service that analyzes a git repository and
