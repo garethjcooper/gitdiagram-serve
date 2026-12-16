@@ -6,7 +6,7 @@
  *   2. rank + select sampled source files, build SOURCE INDEX
  *   3. LLM pass 1: prose architecture explanation
  *   4. LLM pass 2: structured graph
- *   5. compile + validate Mermaid
+ *   5. compile output(s) per options.outputFormat: 'table' (default), 'mermaid', or 'both'
  */
 
 import { resolveRepository } from './repo-read.js';
@@ -17,6 +17,7 @@ import { scanDeployManifests, formatDeployManifests } from './manifests.js';
 import { stampEdgeProvenance } from './provenance.js';
 import { generateExplanation, generateGraph } from './planner.js';
 import { compileMermaid } from './mermaid.js';
+import { compileTable, resolveOutputFormat } from './table.js';
 
 export async function analyzeRepository(repoRef, options = {}, onProgress = () => {}) {
   const t0 = Date.now();
@@ -44,16 +45,22 @@ export async function analyzeRepository(repoRef, options = {}, onProgress = () =
   onProgress('graph-done', { nodes: graph.nodes.length, edges: graph.edges.length, promptTokens: graph.usage.promptTokens, completionTokens: graph.usage.completionTokens });
   const detEdges = stampEdgeProvenance(graph, detFacts);
   onProgress('provenance-stamped', { deterministicEdges: detEdges });
-  const mermaid = compileMermaid(graph, { knownPaths: new Set(repo.files) });
-  onProgress('mermaid-compiled', { lines: mermaid.split('\n').length, totalMs: Date.now() - t0 });
+  const outputFormat = resolveOutputFormat(options.outputFormat);
+  const mermaid = outputFormat !== 'table' ? compileMermaid(graph, { knownPaths: new Set(repo.files) }) : null;
+  const table = outputFormat !== 'mermaid' ? compileTable(graph) : null;
+  if (mermaid) onProgress('mermaid-compiled', { lines: mermaid.split('\n').length });
+  if (table) onProgress('table-compiled', { lines: table.split('\n').length });
+  onProgress('outputs-compiled', { outputFormat, totalMs: Date.now() - t0 });
   return {
     repo: { path: repo.path, head: repo.head, branch: repo.branch, commitDate: repo.commitDate ?? null, authors: repo.authors ?? [], source: repo.source, remoteUri: repo.remoteUri ?? null },
     explanation,
-    // The graph itself is internal only (Mermaid is compiled from it); the
+    // The graph itself is internal only (outputs are compiled from it); the
     // response carries just the counts so callers can log/report size.
     graphStats: { nodes: graph.nodes.length, edges: graph.edges.length, deterministicEdges: graph.edges.filter((e) => e.source === 'deterministic').length },
     surface: graph.surface ?? null,
+    outputFormat,
     mermaid,
+    table,
     usage: { ...explanation.usage, ...graph.usage },
   };
 }

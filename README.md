@@ -54,7 +54,8 @@ docker run -p 5002:5002 \
     "maxFactFiles": 2000,        // files scanned by the deterministic import pre-pass
     "maxFactHeadBytes": 8192,    // head bytes read per file in the pre-pass
     "maxTokens": 8192,           // first-attempt completion budget for the graph pass (retried at 16384)
-    "model": "gpt-4o-mini"
+    "model": "gpt-4o-mini",
+    "outputFormat": "table"      // 'table' (default) | 'mermaid' | 'both'
   }
 }
 ```
@@ -71,7 +72,9 @@ Response:
   "repo": { "path": "/repos/myrepo-abc123…", "head": "abc123...", "branch": "main", "source": "cache-current", "remoteUri": "https://…" },
   "explanation": "...",           // prose architecture brief
   "graphStats": { "nodes": 0, "edges": 0 },   // counts only — the graph itself is not returned
-  "mermaid": "graph TD\n  ...",
+  "outputFormat": "table",
+  "mermaid": "graph TD\n  ...",    // null when outputFormat is 'table'
+  "table": "**Systems Inventory:** ...",  // null when outputFormat is 'mermaid'
   "usage": { "promptTokens": 0, "completionTokens": 0 }
 }
 ```

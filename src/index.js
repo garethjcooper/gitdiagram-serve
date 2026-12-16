@@ -4,7 +4,11 @@
  *
  * Endpoints:
  *   GET  /health
- *   POST /v1/analyze   { repo, options? } -> { ok, repo, explanation, graphStats, mermaid, usage }
+ *   POST /v1/analyze   { repo, options? } -> { ok, repo, explanation, graphStats, outputFormat, mermaid, table, usage }
+ *
+ * options.outputFormat: 'table' (default), 'mermaid', or 'both' — controls which
+ * compiled outputs are returned (mermaid is null in table mode, table is null in
+ * mermaid mode).
  *
  * `repo` accepts a local path, file:// URI, or remote git URI (https/git/ssh).
  * Remote URIs are cloned once into GITDIAGRAM_SERVE_REPOS_CACHE_DIR and re-checked via git fetch.
@@ -52,6 +56,10 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       if (!body.repo || typeof body.repo !== 'string') {
         return sendJson(res, 400, { ok: false, error: 'repo (string) is required — local path, file:// URI, or git URI' });
+      }
+      const outputFormat = String(body.options?.outputFormat ?? process.env.GITDIAGRAM_SERVE_OUTPUT_FORMAT ?? 'table').toLowerCase();
+      if (!['table', 'mermaid', 'both'].includes(outputFormat)) {
+        return sendJson(res, 400, { ok: false, error: "options.outputFormat must be 'table', 'mermaid', or 'both'" });
       }
       const t0 = Date.now();
       log('info', `analyze #${id} started`, { repo: body.repo });

@@ -2,6 +2,18 @@
 
 All notable changes to gitdiagram-serve. Versions follow [SemVer](https://semver.org/).
 
+## [0.2.2] — 2026-12-16
+
+### Added
+- **Output format option** — `options.outputFormat` on `POST /v1/analyze` (and env default
+  `GITDIAGRAM_SERVE_OUTPUT_FORMAT`): `'table'` (**default**), `'mermaid'`, or `'both'`.
+  The `table` output is a markdown Systems Inventory + Connection Mappings pair whose
+  Connection Mappings columns match the architxt edge-ctx/vision-prompt table
+  (`From | To | Type | Label | Detail | Protocol | Format | Frequency | Auth | Encryption`),
+  compiled deterministically from the internal graph — no extra LLM call. Response now
+  includes `outputFormat`, `table` (null in mermaid-only mode), and `mermaid` (null in
+  table-only mode).
+
 ## [0.2.1] — 2026-12-16
 
 ### Fixed
