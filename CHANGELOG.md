@@ -2,6 +2,18 @@
 
 All notable changes to gitdiagram-serve. Versions follow [SemVer](https://semver.org/).
 
+## [0.2.3] — 2026-12-18
+
+### Added
+- **Slug-prefixed node labels** — opt-out via `GITDIAGRAM_SERVE_SLUG_NODES` (default **on**;
+  `0`/`false`/`off`/`no` disables) or per-request `options.slugNodes`. When enabled, each
+  node label is prefixed with a slug derived from the repo URI/path basename
+  (`https://…/architxt.git` → `architxt`, `My_Repo` → `my-repo`), e.g. `architxt:API Server`.
+  Node **ids are never touched**, so all edges stay valid; slugs are idempotent. The table
+  (`From`/`To` cells) and mermaid (labels) outputs pick the slugged labels up
+  automatically. Response includes `nodeSlug`; a `nodes-slugged` progress event is
+  emitted after the graph pass.
+
 ## [0.2.2] — 2026-12-16
 
 ### Added

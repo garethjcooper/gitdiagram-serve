@@ -18,6 +18,7 @@ import { stampEdgeProvenance } from './provenance.js';
 import { generateExplanation, generateGraph } from './planner.js';
 import { compileMermaid } from './mermaid.js';
 import { compileTable, resolveOutputFormat } from './table.js';
+import { repoSlug, resolveSlugNodes, applyNodeSlug } from './slug.js';
 
 export async function analyzeRepository(repoRef, options = {}, onProgress = () => {}) {
   const t0 = Date.now();
@@ -46,8 +47,15 @@ export async function analyzeRepository(repoRef, options = {}, onProgress = () =
   const detEdges = stampEdgeProvenance(graph, detFacts);
   onProgress('provenance-stamped', { deterministicEdges: detEdges });
   const outputFormat = resolveOutputFormat(options.outputFormat);
-  const mermaid = outputFormat !== 'table' ? compileMermaid(graph, { knownPaths: new Set(repo.files) }) : null;
-  const table = outputFormat !== 'mermaid' ? compileTable(graph) : null;
+  // Slug node labels with the repo name (default on; options.slugNodes overrides
+  // env GITDIAGRAM_SERVE_SLUG_NODES) so downstream entity extraction gets
+  // repo-unique node identities, e.g. "architxt:API Server".
+  const slugOn = resolveSlugNodes(options.slugNodes);
+  const slug = slugOn ? repoSlug(repo) : null;
+  const outGraph = slug ? applyNodeSlug(graph, slug) : graph;
+  if (slug) onProgress('nodes-slugged', { slug, nodes: outGraph.nodes.length });
+  const mermaid = outputFormat !== 'table' ? compileMermaid(outGraph, { knownPaths: new Set(repo.files) }) : null;
+  const table = outputFormat !== 'mermaid' ? compileTable(outGraph) : null;
   if (mermaid) onProgress('mermaid-compiled', { lines: mermaid.split('\n').length });
   if (table) onProgress('table-compiled', { lines: table.split('\n').length });
   onProgress('outputs-compiled', { outputFormat, totalMs: Date.now() - t0 });
@@ -59,6 +67,7 @@ export async function analyzeRepository(repoRef, options = {}, onProgress = () =
     graphStats: { nodes: graph.nodes.length, edges: graph.edges.length, deterministicEdges: graph.edges.filter((e) => e.source === 'deterministic').length },
     surface: graph.surface ?? null,
     outputFormat,
+    nodeSlug: slug,
     mermaid,
     table,
     usage: { ...explanation.usage, ...graph.usage },

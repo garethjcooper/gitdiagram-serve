@@ -55,7 +55,8 @@ docker run -p 5002:5002 \
     "maxFactHeadBytes": 8192,    // head bytes read per file in the pre-pass
     "maxTokens": 8192,           // first-attempt completion budget for the graph pass (retried at 16384)
     "model": "gpt-4o-mini",
-    "outputFormat": "table"      // 'table' (default) | 'mermaid' | 'both'
+    "outputFormat": "table",     // 'table' (default) | 'mermaid' | 'both'
+    "slugNodes": true            // override GITDIAGRAM_SERVE_SLUG_NODES for this call (default true)
   }
 }
 ```
@@ -101,3 +102,4 @@ See [.env.example](.env.example). Sampling caps (also overridable per request vi
 - `GITDIAGRAM_SERVE_MAX_SOURCE_CHARS` — total character budget across sampled files (default 48000)
 - `GITDIAGRAM_SERVE_MAX_SOURCE_FILE_BYTES` — per-file byte cap (default 512000)
 - `GITDIAGRAM_SERVE_MAX_FACT_LINES` — deterministic import facts injected into the prompt (default 400)
+- `GITDIAGRAM_SERVE_SLUG_NODES` — prefix node labels with a repo-name slug, e.g. `architxt:API Server` (default **on**; set `0`/`false`/`off` to disable; per-request override `options.slugNodes`)
