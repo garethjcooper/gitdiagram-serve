@@ -2,6 +2,11 @@
 
 All notable changes to gitdiagram-serve. Versions follow [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Surface interface properties** — `surface.exposed`/`surface.consumed` items may now carry optional `protocol`, `format`, `frequency`, `auth`, and `encryption` fields, using the same value vocabularies as architxt's `output-format-graph-contextual.md` prompt fragment (HTTPS/gRPC/SFTP/Kafka…, JSON/REST/SOAP…, OAuth 2.0/mTLS/JWT…, TLS 1.3…). Both planner prompts instruct the LLM to copy these from the explanation and omit any field the source material does not support. The `surface` block in the analyze response passes them through unchanged; the markdown table renderer still emits `-` for unknown cells.
+
 ## [0.2.3] — 2026-12-18
 
 ### Added

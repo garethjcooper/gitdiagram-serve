@@ -83,3 +83,25 @@ test('surface schema appears in graph prompt; surface is optional in output', as
   assert.match(SYSTEM_FIRST_PROMPT, /EXTERNAL SURFACE summary/);
   assert.match(SYSTEM_FIRST_PROMPT, /entrypoint \/ library \/ config \/ test \/ worker/);
 });
+
+test('surface interface properties use the architxt canonical vocabulary', async () => {
+  const { SYSTEM_GRAPH_PROMPT, SYSTEM_FIRST_PROMPT } = await import('../src/pipeline/prompts.js');
+  // Same value vocabularies as architxt's output-format-graph-contextual.md
+  for (const v of ['HTTPS', 'gRPC', 'SFTP', 'Kafka', 'RabbitMQ']) {
+    assert.ok(SYSTEM_GRAPH_PROMPT.includes(v), `graph prompt protocol vocab includes ${v}`);
+  }
+  for (const v of ['JSON', 'XML', 'CSV', 'protobuf', 'REST', 'SOAP']) {
+    assert.ok(SYSTEM_GRAPH_PROMPT.includes(v), `graph prompt format vocab includes ${v}`);
+  }
+  for (const v of ['OAuth 2.0', 'mTLS', 'API key', 'JWT', 'IP allowlist']) {
+    assert.ok(SYSTEM_GRAPH_PROMPT.includes(v), `graph prompt auth vocab includes ${v}`);
+  }
+  assert.match(SYSTEM_GRAPH_PROMPT, /TLS 1\.3/);
+  assert.match(SYSTEM_GRAPH_PROMPT, /real-time\|on-demand\|hourly\|nightly/);
+  // exposed + consumed items both carry the optional property fields
+  assert.match(SYSTEM_GRAPH_PROMPT, /"exposed": \[\{[^}]*"protocol"\?:/);
+  assert.match(SYSTEM_GRAPH_PROMPT, /"consumed": \[\{[^}]*"protocol"\?,/);
+  // omit-when-unsupported rule present in both prompts
+  assert.match(SYSTEM_GRAPH_PROMPT, /omit a field entirely when the explanation does not support it/);
+  assert.match(SYSTEM_FIRST_PROMPT, /omit any you cannot support/);
+});
