@@ -95,8 +95,8 @@ test('graph: call-site edges are deterministic with detLabel and evidence', () =
   const again = composeGraph(detFacts, { byPath: new Map() }, 2, [], 'dir', JSON.parse(JSON.stringify(callSites))).graph;
   assert.equal(JSON.stringify(again.edges), JSON.stringify(graph.edges));
   const md = compileStructuredReport(graph);
-  assert.match(md, /POST https:\/\/api\.stripe\.com\/v1\/charges — evidence: `src\/api\/client\.js`/);
-  assert.match(md, /reads SELECT/);
+  assert.match(md, /\| POST https:\/\/api\.stripe\.com\/v1\/charges \| .* \| `src\/api\/client\.js` \|/);
+  assert.match(md, /\| reads SELECT \|/);
 });
 
 test('graph: LLM label overwrite does not leak into report verb', () => {

@@ -30,7 +30,8 @@ test('report: contains Components grouped by subsystem and Relationships with ev
   assert.match(md, /## Components/);
   assert.match(md, /### src\/pipeline/);
   assert.match(md, /## Relationships/);
-  assert.match(md, /-> \*\*.*\*\*: depends-on — evidence: `src\/index\.js`/);
+  assert.match(md, /\| \*\*.*\*\* \| depends-on \| \*\*.*\*\* \| `src\/index\.js` \|/);
+  assert.match(md, /\| From \| Relationship \| To \| Evidence \|/);
   // external node section present
   assert.match(md, /### External systems/);
 });
@@ -51,5 +52,15 @@ test('report: empty graph renders placeholders, no throw', () => {
   const md = compileStructuredReport({ nodes: [], edges: [] });
   assert.match(md, /## Components/);
   assert.match(md, /## Relationships/);
-  assert.match(md, /- \(none\)/);
+  assert.match(md, /\| \(none\) \| \| \| \|/);
+});
+
+test('report: components render as per-group tables with header rows', () => {
+  const externals = buildExternalNodes(detFacts, []);
+  const { graph } = composeGraph(detFacts, symbolFacts, 2, externals);
+  const md = compileStructuredReport(graph);
+  assert.match(md, /### src\/pipeline\n\n\| Component \| Representative path \|\n\|---\|---\|/);
+  assert.match(md, /### External systems\n\n\| External system \|\n\|---\|/);
+  // no bullet-style rows remain
+  assert.ok(!md.includes('- **'), 'no legacy bullet rows');
 });

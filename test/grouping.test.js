@@ -95,5 +95,6 @@ test('report: kind-derived verbs appear in Relationships section', () => {
   ], external: [] };
   const { graph } = composeGraph(facts, { byPath: new Map() }, 2, [], 'dir');
   const md = compileStructuredReport(graph);
-  assert.match(md, /: loads — evidence:/);
+  assert.match(md, /\| loads \|/);
+  assert.match(md, /\| From \| Relationship \| To \| Evidence \|/);
 });

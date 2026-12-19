@@ -9,20 +9,20 @@
  * the report is byte-identical across runs at the same repo HEAD.
  */
 
-/** Escape pipe/newline for inline code contexts; report uses plain text bullets. */
-function clean(s) {
-  return String(s ?? '').replace(/\r?\n/g, ' ').trim();
+/** Escape pipes/newlines so a value can never break the markdown table. */
+function cell(s) {
+  return String(s ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').trim();
 }
 
 /**
  * Compile the deterministic report markdown.
  * @param {object} graph - composed graph ({ nodes, edges }) after slug, before/after annotations
- * @returns {string} markdown with "## Components" and "## Relationships"
+ * @returns {string} markdown with "## Components" and "## Relationships" tables
  */
 export function compileStructuredReport(graph) {
   const nodes = Array.isArray(graph?.nodes) ? graph.nodes : [];
   const edges = Array.isArray(graph?.edges) ? graph.edges : [];
-  const labelOf = (ref) => nodes.find((n) => (n.id ?? n.label) === ref)?.label ?? clean(ref);
+  const labelOf = (ref) => nodes.find((n) => (n.id ?? n.label) === ref)?.label ?? cell(ref);
 
   // Group in-repo nodes by subsystem (group key); ungrouped under (root).
   const byGroup = new Map();
@@ -36,10 +36,11 @@ export function compileStructuredReport(graph) {
 
   const lines = ['## Components', ''];
   for (const key of groupKeys) {
-    lines.push(`### ${clean(key)}`, '');
-    const members = byGroup.get(key).slice().sort((a, b) => clean(a.label).localeCompare(clean(b.label)));
+    lines.push(`### ${cell(key)}`, '');
+    lines.push('| Component | Representative path |', '|---|---|');
+    const members = byGroup.get(key).slice().sort((a, b) => cell(a.label).localeCompare(cell(b.label)));
     for (const n of members) {
-      lines.push(`- **${clean(n.label)}** — \`${clean(n.path)}\``);
+      lines.push(`| **${cell(n.label)}** | \`${cell(n.path)}\` |`);
     }
     lines.push('');
   }
@@ -47,24 +48,26 @@ export function compileStructuredReport(graph) {
   const externals = nodes.filter((n) => n.path == null);
   if (externals.length) {
     lines.push('### External systems', '');
-    for (const n of externals.slice().sort((a, b) => clean(a.label).localeCompare(clean(b.label)))) {
-      lines.push(`- **${clean(n.label)}**`);
+    lines.push('| External system |', '|---|');
+    for (const n of externals.slice().sort((a, b) => cell(a.label).localeCompare(cell(b.label)))) {
+      lines.push(`| **${cell(n.label)}** |`);
     }
     lines.push('');
   }
 
   lines.push('## Relationships', '');
+  lines.push('| From | Relationship | To | Evidence |', '|---|---|---|---|');
   const sorted = edges.slice().sort((a, b) =>
     `${labelOf(a.from)}->${labelOf(a.to)}`.localeCompare(`${labelOf(b.from)}->${labelOf(b.to)}`),
   );
-  if (!sorted.length) lines.push('- (none)');
+  if (!sorted.length) lines.push('| (none) | | | |');
   for (const e of sorted) {
     // Verb: deterministic edge `type`; call-site edges also carry `detLabel`
     // (formatted "GET https://..." / "reads users"), which the LLM never
     // overwrites — using `label` here would leak LLM prose into the report.
-    const verb = e.detLabel ? clean(e.detLabel) : clean(e.type) || 'depends-on';
-    const ev = e.evidencePath ? ` — evidence: \`${clean(e.evidencePath)}\`` : '';
-    lines.push(`- **${labelOf(e.from)}** -> **${labelOf(e.to)}**: ${verb}${ev}`);
+    const verb = e.detLabel ? cell(e.detLabel) : cell(e.type) || 'depends-on';
+    const ev = e.evidencePath ? `\`${cell(e.evidencePath)}\`` : '';
+    lines.push(`| **${labelOf(e.from)}** | ${verb} | **${labelOf(e.to)}** | ${ev} |`);
   }
   lines.push('');
   return lines.join('\n');
