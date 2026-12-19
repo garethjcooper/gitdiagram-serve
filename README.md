@@ -82,6 +82,15 @@ Response:
 ```
 Errors follow `{ "ok": false, "error": "..." }` with HTTP 400/500.
 
+### `POST /v1/cache/clear`
+Drops every in-process HEAD-keyed symbol-scan cache entry (see
+`GITDIAGRAM_SERVE_SYMBOL_CACHE`). Useful after the underlying repo changed
+without a HEAD change being visible, or to force a full re-scan. The process
+restart clears the same cache.
+```json
+{ "ok": true, "cleared": 3, "remaining": 0 }
+```
+
 ---
 
 ## Prompt options

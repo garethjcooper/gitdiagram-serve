@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { buildNodeUniverse, universeNodes } from '../src/pipeline/universe.js';
 import { anchorGraphLabels } from '../src/pipeline/anchor.js';
 import { applyNodeSlug, repoSlug } from '../src/pipeline/slug.js';
-import { collectSymbolFacts, clearSymbolCache } from '../src/pipeline/deterministic.js';
+import { collectSymbolFacts, clearSymbolCache, symbolCacheSize } from '../src/pipeline/deterministic.js';
 
 /**
  * Determinism contract: for a fixed repo HEAD, the composed output of the
@@ -69,4 +69,18 @@ test('determinism: universe composition is a pure function of detFacts', () => {
   const r1 = JSON.stringify(universeNodes(buildNodeUniverse(detFacts, 2)));
   const r2 = JSON.stringify(universeNodes(buildNodeUniverse(detFacts, 2)));
   assert.equal(r1, r2);
+});
+
+test('determinism: clearSymbolCache() drops all entries and reports the count', async () => {
+  clearSymbolCache();
+  assert.equal(symbolCacheSize(), 0);
+  await collectSymbolFacts({ path: '/fake/det', head: 'c1', files: [] });
+  await collectSymbolFacts({ path: '/fake/det', head: 'c2', files: [] });
+  assert.equal(symbolCacheSize(), 2);
+  const dropped = clearSymbolCache();
+  assert.equal(dropped, 2, 'returns number of entries dropped (POST /v1/cache/clear reports this)');
+  assert.equal(symbolCacheSize(), 0);
+  const after = await collectSymbolFacts({ path: '/fake/det', head: 'c1', files: [] });
+  assert.equal(after.cache, 'miss', 'cleared entry must be re-scanned, not served stale');
+  clearSymbolCache();
 });

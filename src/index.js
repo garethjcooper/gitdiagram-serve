@@ -4,7 +4,8 @@
  *
  * Endpoints:
  *   GET  /health
- *   POST /v1/analyze   { repo, options? } -> { ok, repo, explanation, graphStats, outputFormat, mermaid, table, usage }
+ *   POST /v1/analyze     { repo, options? } -> { ok, repo, explanation, graphStats, outputFormat, mermaid, table, usage }
+ *   POST /v1/cache/clear {} -> { ok, cleared, remaining }  (drops all cached HEAD-keyed symbol scans)
  *
  * options.outputFormat: 'table' (default), 'mermaid', or 'both' — controls which
  * compiled outputs are returned (mermaid is null in table mode, table is null in
@@ -17,6 +18,7 @@
 import './env.js';
 import http from 'node:http';
 import { analyzeRepository } from './pipeline/index.js';
+import { clearSymbolCache, symbolCacheSize } from './pipeline/deterministic.js';
 
 const PORT = Number(process.env.GITDIAGRAM_SERVE_PORT || 5002);
 const VERBOSE = process.env.GITDIAGRAM_SERVE_LOG_LEVEL === 'debug';
@@ -72,6 +74,12 @@ const server = http.createServer(async (req, res) => {
         log('error', `analyze #${id} failed in ${Date.now() - t0}ms`, { repo: body.repo, error: err.message });
         throw err;
       }
+    }
+    if (req.method === 'POST' && req.url === '/v1/cache/clear') {
+      await readBody(req); // drain any body so the socket stays reusable
+      const cleared = clearSymbolCache();
+      log('info', `cache cleared, ${cleared} entries dropped`);
+      return sendJson(res, 200, { ok: true, cleared, remaining: symbolCacheSize() });
     }
     return sendJson(res, 404, { ok: false, error: 'Not found' });
   } catch (err) {

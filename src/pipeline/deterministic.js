@@ -177,8 +177,14 @@ export function resolveSymbolCacheEnabled(requested) {
   return !['0', 'false', 'off', 'no'].includes(raw);
 }
 
+export function symbolCacheSize() {
+  return symbolCache.size;
+}
+
 export function clearSymbolCache() {
+  const n = symbolCache.size;
   symbolCache.clear();
+  return n;
 }
 
 export async function collectSymbolFacts(repo, opts = {}) {
