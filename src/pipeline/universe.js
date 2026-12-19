@@ -3,8 +3,8 @@
  * the LLM.
  *
  * Nodes = connected components of the <deterministic_imports> internal edge
- * set, keyed by directory prefix at a configurable depth (default: first path
- * segment under src/, i.e. the subsystem boundary). This makes the node SET
+ * set, keyed by directory prefix at a configurable depth (default: first two path
+ * segments, i.e. the package/subsystem boundary). This makes the node SET
  * a pure function of the repo tree at HEAD; the LLM only labels, types and
  * groups these components and may add external (path:null) nodes.
  *
@@ -35,7 +35,7 @@ const NON_PRODUCT = new RegExp(
 
 
 /** Directory key for a path at the given depth: src/pipeline/planner.js @2 = "src/pipeline"; index.js = "(root)". */
-export function dirKey(p, depth = 3) {
+export function dirKey(p, depth = 2) {
   const dirParts = String(p).split('/').filter(Boolean).slice(0, -1);
   if (!dirParts.length) return '(root)';
   return dirParts.slice(0, depth).join('/');
@@ -58,7 +58,7 @@ export function dirKey(p, depth = 3) {
  * @param {'dir'|'community'} grouping
  * @returns {Map<string, string[]>} group key -> member file paths
  */
-export function buildNodeUniverse(detFacts, depth = 3, grouping = 'dir') {
+export function buildNodeUniverse(detFacts, depth = 2, grouping = 'dir') {
   const edges = (detFacts?.internal || []).filter(
     (e) => e.from !== e.to && !NON_PRODUCT.test(e.from) && !NON_PRODUCT.test(e.to),
   );

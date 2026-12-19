@@ -69,7 +69,7 @@ export async function analyzeRepository(repoRef, options = {}, onProgress = () =
   onProgress('symbol-prepass', { filesWithSymbols: symbolFacts.byPath.size, scannedFiles: symbolFacts.scannedFiles, cache: symbolFacts.cache });
 
   // --- Deterministic graph skeleton (no LLM) ---
-  const depth = Number(options.universeDepth ?? (process.env.GITDIAGRAM_SERVE_UNIVERSE_DEPTH || 3));
+  const depth = Number(options.universeDepth ?? (process.env.GITDIAGRAM_SERVE_UNIVERSE_DEPTH || 2));
   const grouping = String(options.universeGrouping ?? process.env.GITDIAGRAM_SERVE_UNIVERSE_GROUPING ?? 'dir').toLowerCase() === 'community'
     ? 'community' : 'dir';
   const internalModules = deriveInternalModules(repo.files);

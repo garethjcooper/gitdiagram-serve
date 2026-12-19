@@ -80,7 +80,7 @@ The graph's **node set, edge set, external nodes, labels, and surface block are 
     "outputFormat": "table",     // 'table' (default) | 'mermaid' | 'both'
     "slugNodes": true,           // override GITDIAGRAM_SERVE_SLUG_NODES for this call (default true)
     "anchorLabels": true,        // override GITDIAGRAM_SERVE_ANCHOR_LABELS for this call (default true)
-    "universeDepth": 3,          // override GITDIAGRAM_SERVE_UNIVERSE_DEPTH for this call
+    "universeDepth": 2,          // override GITDIAGRAM_SERVE_UNIVERSE_DEPTH for this call (default 2)
     "tsParser": true              // override GITDIAGRAM_SERVE_TS_PARSER for this call (default true)
   }
 }
@@ -170,7 +170,7 @@ See [.env.example](.env.example). Sampling caps (also overridable per request vi
 - `GITDIAGRAM_SERVE_MAX_SYMBOL_LINES` — exported-symbol facts injected into the prompt as the `<symbol_index>` block (default 300)
 - `GITDIAGRAM_SERVE_SYMBOL_CACHE` — cache the symbol pre-pass in-process keyed by `<repo path>@<HEAD>` (default **on**; set `0`/`false`/`off` to disable)
 - `GITDIAGRAM_SERVE_FIXED_UNIVERSE` — derive the in-repo node set deterministically from the import graph (connected components grouped at directory depth) instead of letting the LLM choose nodes; the LLM only labels/types/edges them and may add external nodes (default **on**; per-request `options.fixedUniverse`, depth via `options.universeDepth`)
-- `GITDIAGRAM_SERVE_UNIVERSE_DEPTH` — directory depth for universe grouping, e.g. `server/src/services/trace` at depth 3 (default 3)
+- `GITDIAGRAM_SERVE_UNIVERSE_DEPTH` — directory depth for universe grouping, e.g. `server/src/services/trace` at depth 2 = `server/src` (default 2)
 - `GITDIAGRAM_SERVE_TS_PARSER` — use web-tree-sitter WASM AST parsing for imports/symbols/routes (default **on**; set `0`/`false`/`off` to force the regex fallback; per-request `options.tsParser`)
 - `GITDIAGRAM_SERVE_MAX_FILE_TREE_CHARS` — cap on the file-tree block injected into the LLM prompt (default 65536; remainder noted as "N more files omitted")
 - `GITDIAGRAM_SERVE_MAX_README_PROMPT_BYTES` — cap on README text in the prompt (default 8192)
