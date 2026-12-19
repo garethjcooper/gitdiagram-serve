@@ -70,3 +70,22 @@ test('surface coverage: same var name in multiple files does not clobber mounts'
   // both files' routes must be mountable — the misc.py fragment composes too
   assert.ok(routes.includes('/v1/default/{bank_id}') || routes.includes('/{bank_id}'), `misc route missing in ${routes}`);
 });
+
+test('surface coverage: include_router mount prefix must NOT prefix app-level routes', async () => {
+  // Repro: routers.py declares api = APIRouter(prefix="/v1"); main.py mounts it
+  // under /ext and also has @app.get("/health"). The bare prefix="..." regex
+  // used to pick up "/ext" as a file-local prefix, emitting phantom /ext/health.
+  const dir = mkdtempSync(join(tmpdir(), 'gds-dupe-'));
+  mkdirSync(join(dir, 'api'), { recursive: true });
+  writeFileSync(join(dir, 'api', '__init__.py'), '');
+  writeFileSync(join(dir, 'api', 'routers.py'),
+    'from fastapi import APIRouter\napi = APIRouter(prefix="/v1")\n@api.get("/banks")\ndef g(): pass\n');
+  writeFileSync(join(dir, 'main.py'),
+    'from fastapi import FastAPI\nfrom api.routers import api\napp = FastAPI()\napp.include_router(api.router, prefix="/ext")\n@app.get("/health")\ndef h(): pass\n');
+  const surface = await collectSurfaceFacts({ path: dir, head: 'h', files: ['main.py', 'api/__init__.py', 'api/routers.py'] }, {});
+  const routes = surface.exposed.map((e) => e.detail);
+  assert.ok(!routes.includes('/ext/health'), `mount prefix leaked onto app route: ${routes}`);
+  assert.ok(routes.includes('/health'));
+  assert.ok(routes.includes('/ext/v1/banks'), 'composed mount path present');
+  assert.ok(routes.includes('/v1/banks'), 'router-local prefix path present');
+});

@@ -15,8 +15,9 @@ const BARE_ROUTE_RE = /\b(?:get|post|put|patch|delete)\(\s*['"`](\/[a-zA-Z0-9\-_
 // Python FastAPI/Flask decorators: @app.get("/x") / @router.post("/y") /
 // @<anyvar>.get("/z") — the receiver var name does not matter for extraction.
 const PY_ROUTE_RE = /@([A-Za-z_]\w*)\.(?:get|post|put|patch|delete|websocket|head|route)\(\s*['"`]([^'"`]+)['"`]/g;
-// Router prefixes: APIRouter(prefix="/v1/x") / include_router(r, prefix="/v1/x")
-const PY_PREFIX_RE = /prefix\s*=\s*['"`]([^'"`]+)['"`]/g;
+// Router prefixes: only APIRouter(prefix=...) / Blueprint(url_prefix=...) are
+// file-local route prefixes — a bare prefix= match would also hit include_router
+// mounts and prefix every route in the entrypoint with the mount prefix.
 const URL_RE = /\bhttps?:\/\/[a-zA-Z0-9.\-]+(?::\d+)?(?:\/[a-zA-Z0-9\-_./]*)?/g;
 
 /** Test/doc/config files never define a real runtime consumed service. */
@@ -54,10 +55,10 @@ export function extractRoutesWithVars(content) {
     if (!routesByVar.has(varName)) routesByVar.set(varName, new Set());
     routesByVar.get(varName).add(raw);
   }
-  for (const m of content.matchAll(PY_PREFIX_RE)) {
-    const p = m[1];
-    if (p.startsWith('/')) prefixes.add(p.replace(/\/+$/, ''));
-  }
+  // Only APIRouter/Blueprint prefixes are file-local route prefixes.
+  // The bare `prefix="..."` match (PY_PREFIX_RE) also fires on include_router
+  // calls, which would prefix every route in the entrypoint with the MOUNT
+  // prefix — producing phantom /ext/health style duplicates.
   // var = APIRouter(prefix="/x")  /  var = Blueprint("name", __name__, url_prefix="/x")
   const ROUTER_VAR_RE = /\b([A-Za-z_]\w*)\s*=\s*(?:APIRouter|Blueprint)\s*\([^)]*?(?:prefix|url_prefix)\s*=\s*['"`]([^'"`]+)['"`]/g;
   for (const m of content.matchAll(ROUTER_VAR_RE)) {
