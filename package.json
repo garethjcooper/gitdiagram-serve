@@ -1,6 +1,6 @@
 {
   "name": "gitdiagram-serve",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "Standalone service that turns a local git repository into an architecture diagram (Mermaid) via an LLM. Companion to architxt.",
   "type": "module",
   "main": "src/index.js",

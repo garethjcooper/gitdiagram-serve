@@ -1,9 +1,14 @@
 # gitdiagram-serve
 
-Standalone HTTP service that analyzes a **local git repository** and produces an
-architecture diagram (Mermaid) plus an evidence-based explanation, using an LLM.
+Standalone HTTP service that analyzes a **git repository** (local path or remote
+URI) and produces an architecture diagram (Mermaid or table) plus an
+evidence-based explanation, using an LLM.
 
-Ported from the core pipeline of [gitdiagram](https://github.com/ahmedkhaleel2004/gitdiagram)
+ concept borrowed from [graphify](https://github.com/abhigyanpatwari/graphify)
+(Python + tree-sitter AST scanning for import graphs) — gds reimplements it in
+pure JS/WASM with web-tree-sitter, keeping the service zero-build and
+container-friendly. Ported from the core pipeline of
+[gitdiagram](https://github.com/ahmedkhaleel2004/gitdiagram)
 (`src/server/generate/`), stripped of Cloudflare/Next.js/Redis/R2 plumbing so it
 runs anywhere as a plain Node service or Docker container. Designed to plug into
 [architxt](https://github.com/garethjcooper/architxt) the same way docling does.
@@ -15,10 +20,9 @@ runs anywhere as a plain Node service or Docker container. Designed to plug into
 
 ## Run with npm
 
-```bash
-npm install
-cp .env.example .env   # set your LLM endpoint + key
-npm start              # serves on GITDIAGRAM_SERVE_PORT (default 5002)
+- `npm install` — **required once** (fetches `web-tree-sitter` + `tree-sitter-wasms` grammar packages; the only deps)
+- `npm start`              # serves on GITDIAGRAM_SERVE_PORT (default 5002)
+- `npm test`               # node --test, no build step
 ```
 
 `npm start` loads `.env` from the repo root automatically (zero-dependency
@@ -41,10 +45,11 @@ docker run -p 5002:5002 \
 gds is split into two layers with a hard boundary:
 
 **Deterministic core (pure functions of repo HEAD — no LLM, byte-identical across runs):**
-- `deterministic.js` — regex import/env/symbol scans
+- `scanner.js` — facade; **web-tree-sitter WASM AST parsing by default** (36 languages via `tree-sitter-wasms`), regex fallback per file, `GITDIAGRAM_SERVE_TS_PARSER=0` to force regex (`ts-scanner.js` = AST engine, regex impls in `deterministic.js`/`surface.js`)
+- `deterministic.js` — import/env/symbol scans + HEAD-keyed symbol cache
 - `universe.js` — node universe from the import graph (union-find + dir grouping)
 - `model.js` — composes the full graph skeleton: in-repo nodes + derived external nodes + component-level edges + anchored labels
-- `surface.js` — external surface (routes via regex, consumed services via literal URLs/env keys) straight from source + manifests
+- `surface.js` — external surface: routes (AST + regex, router-prefix composed), consumed services deduped by host, ports/keys from manifests/env
 - `slug.js`, `mermaid.js`, `table.js` — output compilation
 
 **LLM layer (annotation only — `annotator.js`):**
@@ -74,7 +79,9 @@ The graph's **node set, edge set, external nodes, labels, and surface block are 
     "model": "gpt-4o-mini",
     "outputFormat": "table",     // 'table' (default) | 'mermaid' | 'both'
     "slugNodes": true,           // override GITDIAGRAM_SERVE_SLUG_NODES for this call (default true)
-    "anchorLabels": true          // override GITDIAGRAM_SERVE_ANCHOR_LABELS for this call (default true)
+    "anchorLabels": true,        // override GITDIAGRAM_SERVE_ANCHOR_LABELS for this call (default true)
+    "universeDepth": 3,          // override GITDIAGRAM_SERVE_UNIVERSE_DEPTH for this call
+    "tsParser": true              // override GITDIAGRAM_SERVE_TS_PARSER for this call (default true)
   }
 }
 ```
@@ -135,3 +142,8 @@ See [.env.example](.env.example). Sampling caps (also overridable per request vi
 - `GITDIAGRAM_SERVE_SYMBOL_CACHE` — cache the symbol pre-pass in-process keyed by `<repo path>@<HEAD>` (default **on**; set `0`/`false`/`off` to disable)
 - `GITDIAGRAM_SERVE_FIXED_UNIVERSE` — derive the in-repo node set deterministically from the import graph (connected components grouped at directory depth) instead of letting the LLM choose nodes; the LLM only labels/types/edges them and may add external nodes (default **on**; per-request `options.fixedUniverse`, depth via `options.universeDepth`)
 - `GITDIAGRAM_SERVE_UNIVERSE_DEPTH` — directory depth for universe grouping, e.g. `server/src/services/trace` at depth 3 (default 3)
+- `GITDIAGRAM_SERVE_TS_PARSER` — use web-tree-sitter WASM AST parsing for imports/symbols/routes (default **on**; set `0`/`false`/`off` to force the regex fallback; per-request `options.tsParser`)
+- `GITDIAGRAM_SERVE_MAX_FILE_TREE_CHARS` — cap on the file-tree block injected into the LLM prompt (default 65536; remainder noted as "N more files omitted")
+- `GITDIAGRAM_SERVE_MAX_README_PROMPT_BYTES` — cap on README text in the prompt (default 8192)
+- `GITDIAGRAM_SERVE_MAX_FACT_PACKAGES` — cap on external packages listed in `<deterministic_imports>` (default 120)
+- `GITDIAGRAM_SERVE_LOG_CONFIG` — log a redacted report of all `GITDIAGRAM_SERVE_*` env vars at startup; values of KEY/TOKEN/SECRET/PASSWORD/CREDENTIAL vars are printed as `<set>` (default **on**; set `0` to disable)
