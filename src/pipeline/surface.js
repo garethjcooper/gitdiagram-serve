@@ -12,6 +12,12 @@ const ROUTE_RE = /\b(?:app|router|server|fastify|express)\.(?:get|post|put|patch
 const BARE_ROUTE_RE = /\b(?:get|post|put|patch|delete)\(\s*['"`](\/[a-zA-Z0-9\-_:/.{}]*)['"`]/g;
 const URL_RE = /\bhttps?:\/\/[a-zA-Z0-9.\-]+(?::\d+)?(?:\/[a-zA-Z0-9\-_./]*)?/g;
 
+/** Test/doc/config files never define a real runtime consumed service. */
+const NON_RUNTIME_FILE_RE = /(^|\/)(test|tests|__tests__|spec|e2e|fixtures?|mocks?)(\/|$)|\.(test|spec|mock)\.[a-z]+$|(^|\/)(docs?|documentation)\//i
+  || /\.(md|mdx|txt|adoc)$/i
+  || /(^|\/)[a-z0-9-]*\.config\.[a-z]+$/i   // docusaurus.config.ts, vite.config.ts, next.config.js, ...
+  || /(^|\/)\.env(\.|$)/;
+
 /** Extract HTTP route registrations from one file's content. */
 export function extractRoutes(content) {
   const routes = new Set();
@@ -24,7 +30,41 @@ export function extractRoutes(content) {
   return [...routes].sort();
 }
 
-/** Extract literal http(s) URLs from content (for consumed-via-code). */
+/** Hosts that are never meaningful "consumed services". */
+const DROP_HOSTS = new Set(['localhost', '127.0.0.1', '0.0.0.0', '::1', 'github.com', 'gitlab.com', 'bitbucket.org']);
+
+/** Hosts from doc comments / XML namespaces / examples — not runtime calls. */
+const DOC_HOST_RE = /^(www\.)?(w3\.org|opengroup\.org|gexf\.net|graphml\.graphdrawing\.org|mermaid\.js\.org|docs\.structurizr\.com|example\.com|example\.org|api\.example\.com|likec4\.dev|architxtlabs\.com|discord\.gg)$/i;
+
+/** Single-token or garbage hosts from regex noise / test fixtures. */
+const NOISE_HOST_RE = /^[a-z0-9]+$/i;
+
+/** TLDs that indicate documentation, never a service. */
+const DOC_TLD_RE = /\.(org|net|md|txt)$/i;
+
+/**
+ * Decide whether a URL's host is a real consumed service target.
+ * Pure function — keeps the surface block stable per HEAD.
+ */
+export function isServiceHost(host) {
+  const h = String(host).toLowerCase();
+  if (DROP_HOSTS.has(h)) return false;
+  if (/^[.]+$/.test(h)) return false;               // '...', '..' — regex noise
+  if (!h.includes('.') && h.length <= 6) return false; // 'h', 'h2', 'test', 'stub', 'docling' noise guard
+  if (NOISE_HOST_RE.test(h) && h.length <= 6) return false; // short single-token garbage
+  if (DOC_HOST_RE.test(h)) return false;            // w3.org, gexf.net, ...
+  if (DOC_TLD_RE.test(h)) return false;
+  if (h === 'example' || h.endsWith('.example')) return false;
+  // Must look like a real host: contains a dot, or is a docker-style
+  // service name with a port (e.g. "docling:5001" -> handled by caller).
+  if (!h.includes('.') && !h.includes(':')) {
+    // single-label docker service names are OK only if they look like a
+    // service (contain a dash or digits), e.g. "gotenberg-test", "hindsight-a"
+    if (!/[-]/.test(h) && !/\d/.test(h)) return false;
+  }
+  return true;
+}
+
 export function extractLiteralUrls(content) {
   const urls = new Set();
   for (const m of content.matchAll(URL_RE)) urls.add(m[0]);
@@ -39,7 +79,7 @@ export function extractLiteralUrls(content) {
 export async function collectSurfaceFacts(repo, opts = {}) {
   const maxFiles = opts.maxFiles ?? 2000;
   const maxBytes = opts.maxBytes ?? 32_768;
-  const sourceFiles = (repo.files || []).filter((f) => /\.(mjs|cjs|js|ts|tsx|jsx)$/i.test(f)).slice(0, maxFiles);
+  const sourceFiles = (repo.files || []).filter((f) => /\.(mjs|cjs|js|ts|tsx|jsx)$/i.test(f) && !NON_RUNTIME_FILE_RE.test(f)).slice(0, maxFiles);
   const exposed = new Set();
   const consumedCode = [];
   const seenUrls = new Set();
@@ -52,6 +92,7 @@ export async function collectSurfaceFacts(repo, opts = {}) {
       if (seenUrls.has(u)) continue;
       seenUrls.add(u);
       const host = u.replace(/^https?:\/\//, '').split('/')[0].split(':')[0];
+      if (!isServiceHost(host)) continue;
       consumedCode.push({ target: host, via: 'code', evidencePath: f });
     }
   }

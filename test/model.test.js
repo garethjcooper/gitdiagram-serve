@@ -93,3 +93,15 @@ test('surface: collectSurfaceFacts returns stable shape from a fake repo', async
   assert.deepEqual(empty.exposed, []);
   assert.deepEqual(empty.consumedCode, []);
 });
+
+test('surface: isServiceHost filters noise, loopback, doc-comment and example hosts', async () => {
+  const { isServiceHost } = await import('../src/pipeline/surface.js');
+  const drop = ['localhost', '127.0.0.1', '0.0.0.0', 'h', 'h2', 'test', 'stub', '...',
+    'www.w3.org', 'www.opengroup.org', 'gexf.net', 'mermaid.js.org', 'example.com',
+    'api.example.com', 'architxtlabs.com', 'discord.gg', 'likec4.dev', 'github.com'];
+  for (const h of drop) assert.equal(isServiceHost(h), false, `${h} should be dropped`);
+  const keep = ['api.openai.com', 'api.anthropic.com', 'ollama.com',
+    'gotenberg-test', 'hindsight-a', 'hindsight-b', 'docling-service'];
+  for (const h of keep) assert.equal(isServiceHost(h), true, `${h} should be kept`);
+  assert.equal(isServiceHost('docling'), false, 'bare "docling" (no dot/dash/digit) is noise');
+});
