@@ -13,6 +13,8 @@ const ROUTE_RE = /\b(?:app|router|server|fastify|express)\.(?:get|post|put|patch
 const BARE_ROUTE_RE = /\b(?:get|post|put|patch|delete)\(\s*['"`](\/[a-zA-Z0-9\-_:/.{}]*)['"`]/g;
 // Python FastAPI/Flask decorators: @app.get("/x") / @router.post("/y")
 const PY_ROUTE_RE = /@(?:app|router|api|bp)\.(?:get|post|put|patch|delete|websocket)\(\s*['"`]([^'"`]+)['"`]/g;
+// Router prefixes: APIRouter(prefix="/v1/x") / include_router(r, prefix="/v1/x")
+const PY_PREFIX_RE = /prefix\s*=\s*['"`]([^'"`]+)['"`]/g;
 const URL_RE = /\bhttps?:\/\/[a-zA-Z0-9.\-]+(?::\d+)?(?:\/[a-zA-Z0-9\-_./]*)?/g;
 
 /** Test/doc/config files never define a real runtime consumed service. */
@@ -21,13 +23,27 @@ const NON_RUNTIME_FILE_RE = /(^|\/)(test|tests|__tests__|spec|e2e|fixtures?|mock
   || /(^|\/)[a-z0-9-]*\.config\.[a-z]+$/i   // docusaurus.config.ts, vite.config.ts, next.config.js, ...
   || /(^|\/)\.env(\.|$)/;
 
-/** Extract HTTP route registrations from one file's content. */
+/**
+ * Extract HTTP route registrations from one file's content.
+ * Also composes file-local router prefixes: if the file declares
+ * prefix="/v1/default/banks", routes like "/{bank_id}" are emitted as
+ * both the raw fragment and the prefixed full path.
+ */
 export function extractRoutes(content) {
   const routes = new Set();
+  const prefixes = new Set();
+  for (const m of content.matchAll(PY_PREFIX_RE)) {
+    const p = m[1];
+    if (p.startsWith('/')) prefixes.add(p.replace(/\/+$/, ''));
+  }
   for (const re of [ROUTE_RE, BARE_ROUTE_RE, PY_ROUTE_RE]) {
     for (const m of content.matchAll(re)) {
       const r = m[1];
-      if (r.startsWith('/')) routes.add(r);
+      if (!r.startsWith('/')) continue;
+      routes.add(r);
+      for (const p of prefixes) {
+        routes.add(r === '/' ? p || '/' : `${p}${r}`);
+      }
     }
   }
   return [...routes].sort();
@@ -84,7 +100,9 @@ export async function collectSurfaceFacts(repo, opts = {}) {
   const maxBytes = opts.maxBytes ?? 32_768;
   const sourceFiles = (repo.files || []).filter((f) => /\.(mjs|cjs|js|ts|tsx|jsx|py|go|rs|java|cs|rb|php|swift|kt)$/i.test(f) && !NON_RUNTIME_FILE_RE.test(f)).slice(0, maxFiles);
   const exposed = new Set();
-  const consumedCode = [];
+  // Dedupe consumed by HOST (not full URL): the same service usually appears
+  // via many distinct URL paths; one row per host carries one evidence path.
+  const consumedByHost = new Map();
   const seenUrls = new Set();
   for (const f of sourceFiles) {
     const content = await readSourceFile(repo, f);
@@ -96,12 +114,12 @@ export async function collectSurfaceFacts(repo, opts = {}) {
       seenUrls.add(u);
       const host = u.replace(/^https?:\/\//, '').split('/')[0].split(':')[0];
       if (!isServiceHost(host)) continue;
-      consumedCode.push({ target: host, via: 'code', evidencePath: f });
+      if (!consumedByHost.has(host)) consumedByHost.set(host, { target: host, via: 'code', evidencePath: f });
     }
   }
   return {
     exposed: [...exposed].sort().map((detail) => ({ kind: 'route', detail, confidence: 'candidate' })),
-    consumedCode,
+    consumedCode: [...consumedByHost.values()].sort((a, b) => a.target.localeCompare(b.target)),
   };
 }
 

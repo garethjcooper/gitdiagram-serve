@@ -105,3 +105,41 @@ test('surface: isServiceHost filters noise, loopback, doc-comment and example ho
   for (const h of keep) assert.equal(isServiceHost(h), true, `${h} should be kept`);
   assert.equal(isServiceHost('docling'), false, 'bare "docling" (no dot/dash/digit) is noise');
 });
+
+test('surface: router prefixes compose full paths from route fragments', () => {
+  const src = `
+    router = APIRouter(prefix="/v1/default/banks")
+    @router.get("/{bank_id}")
+    @router.post("/{bank_id}/files/ingest")
+    @app.get("/health")
+  `;
+  const routes = extractRoutes(src);
+  assert.ok(routes.includes('/{bank_id}'), 'raw fragment kept');
+  assert.ok(routes.includes('/v1/default/banks/{bank_id}'), 'prefixed path emitted');
+  assert.ok(routes.includes('/v1/default/banks/{bank_id}/files/ingest'), 'prefixed post emitted');
+  assert.ok(routes.includes('/health'), 'unprefixed app route kept as-is');
+});
+
+test('surface: consumed services dedupe by host, one row per host', async () => {
+  const { collectSurfaceFacts } = await import('../src/pipeline/surface.js');
+  const contents = {
+    'a/config.py': "url = 'https://api.anthropic.com/v1/messages'\nother = 'https://api.anthropic.com/v1/other'",
+    'b/client.py': "x = 'https://api.openai.com/v1/chat/completions'\ny = 'http://api.anthropic.com/v1/x'",
+    'c/more.py': "z = 'https://api.fireworks.ai/inference/v1/x'",
+  };
+  const repo = { path: '/fake', head: 'h', files: Object.keys(contents) };
+  // readSourceFile reads from disk; stub via a temp dir
+  const { mkdtempSync, writeFileSync, mkdirSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'gds-surface-'));
+  for (const [f, c] of Object.entries(contents)) {
+    mkdirSync(join(dir, f.split('/')[0]), { recursive: true });
+    writeFileSync(join(dir, f), c);
+  }
+  repo.path = dir;
+  const res = await collectSurfaceFacts(repo);
+  const targets = res.consumedCode.map((c) => c.target);
+  assert.deepEqual(targets, ['api.anthropic.com', 'api.fireworks.ai', 'api.openai.com']);
+  assert.equal(res.consumedCode.length, 3, 'one row per host, not per URL');
+});
