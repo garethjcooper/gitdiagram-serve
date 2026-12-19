@@ -29,10 +29,12 @@ import { fetchSourceContext } from './source-context.js';
 import { collectDeterministicFacts, formatDeterministicFacts, collectEnvKeys, formatEnvKeys, collectSymbolFacts, formatSymbolIndex } from './deterministic.js';
 import { scanDeployManifests, formatDeployManifests } from './manifests.js';
 import { collectSurfaceFacts, formatSurfaceFacts } from './surface.js';
+import { collectCallSiteFacts } from './callsites.js';
 import { composeGraph, buildExternalNodes } from './model.js';
-import { generateExplanation, generateAnnotations } from './annotator.js';
+import { generateExplanation, generateSummary, generateAnnotations } from './annotator.js';
 import { compileMermaid } from './mermaid.js';
 import { compileTable, resolveOutputFormat } from './table.js';
+import { compileStructuredReport } from './report.js';
 import { repoSlug, resolveSlugNodes, applyNodeSlug } from './slug.js';
 
 export async function analyzeRepository(repoRef, options = {}, onProgress = () => {}) {
@@ -59,23 +61,35 @@ export async function analyzeRepository(repoRef, options = {}, onProgress = () =
   sourceContext.surfaceFacts = formatSurfaceFacts(surface, manifestScan.exposedPorts);
   onProgress('surface-prepass', { manifestFiles: manifestScan.files.length, exposedPorts: manifestScan.exposedPorts, routes: surface.exposed.length, consumedCode: surface.consumedCode.length, envKeys: envKeys.length });
 
+  const callSites = await collectCallSiteFacts(repo, { maxFiles: options.maxFactFiles, maxBytes: 32_768 });
+  onProgress('callsite-prepass', { callSites: callSites.length });
+
   const symbolFacts = await collectSymbolFacts(repo, { maxFiles: options.maxFactFiles, headBytes: options.maxFactHeadBytes });
   sourceContext.symbolIndex = formatSymbolIndex(symbolFacts);
   onProgress('symbol-prepass', { filesWithSymbols: symbolFacts.byPath.size, scannedFiles: symbolFacts.scannedFiles, cache: symbolFacts.cache });
 
   // --- Deterministic graph skeleton (no LLM) ---
   const depth = Number(options.universeDepth ?? (process.env.GITDIAGRAM_SERVE_UNIVERSE_DEPTH || 3));
+  const grouping = String(options.universeGrouping ?? process.env.GITDIAGRAM_SERVE_UNIVERSE_GROUPING ?? 'dir').toLowerCase() === 'community'
+    ? 'community' : 'dir';
   const externals = buildExternalNodes(detFacts, envKeys);
-  const { graph, components, uniNodes, anchorCounts } = composeGraph(detFacts, symbolFacts, depth, externals);
-  onProgress('graph-composed', { components: components.size, nodes: graph.nodes.length, edges: graph.edges.length, anchored: anchorCounts?.anchored, collisions: anchorCounts?.collisions });
+  const { graph, components, uniNodes, anchorCounts } = composeGraph(detFacts, symbolFacts, depth, externals, grouping, callSites);
+  onProgress('graph-composed', { components: components.size, grouping, nodes: graph.nodes.length, edges: graph.edges.length, anchored: anchorCounts?.anchored, collisions: anchorCounts?.collisions });
   const surfaceBlock = {
     exposed: surface.exposed.map((e) => ({ ...e, confidence: manifestScan.exposedPorts.length > 0 ? 'confirmed' : e.confidence })),
     consumed: surface.consumedCode.map((c) => ({ target: c.target, via: c.via })),
   };
 
   // --- LLM passes: prose + annotations only ---
-  const explanation = await generateExplanation(sourceContext, options);
-  onProgress('explanation-done', { words: explanation.text.split(/\s+/).length, promptTokens: explanation.usage.promptTokens, completionTokens: explanation.usage.completionTokens });
+  // explanationFormat 'summary' (default): LLM writes only the purpose paragraph;
+  // components/relationships are compiled deterministically below. 'full' keeps
+  // the legacy free-text explanation with LLM-derived sections 2-3.
+  const explanationFormat = String(options.explanationFormat ?? process.env.GITDIAGRAM_SERVE_EXPLANATION_FORMAT ?? 'summary').toLowerCase() === 'full'
+    ? 'full' : 'summary';
+  const explanation = explanationFormat === 'summary'
+    ? await generateSummary(sourceContext, options)
+    : await generateExplanation(sourceContext, options);
+  onProgress('explanation-done', { format: explanationFormat, words: explanation.text.split(/\s+/).length, promptTokens: explanation.usage.promptTokens, completionTokens: explanation.usage.completionTokens });
 
   const { annotations, usage: annUsage } = await generateAnnotations(
     { nodes: graph.nodes, edges: graph.edges, surface: surfaceBlock },
@@ -110,13 +124,18 @@ export async function analyzeRepository(repoRef, options = {}, onProgress = () =
   if (slug) onProgress('nodes-slugged', { slug, nodes: outGraph.nodes.length });
   const mermaid = outputFormat !== 'table' ? compileMermaid(outGraph, { knownPaths: new Set(repo.files) }) : null;
   const table = outputFormat !== 'mermaid' ? compileTable(outGraph) : null;
+  // Deterministic structured report replaces the LLM explanation's sections 2-3
+  // in summary mode: subsystems + relationships compiled from the skeleton.
+  const structured = explanationFormat === 'summary' ? compileStructuredReport(outGraph) : null;
   if (mermaid) onProgress('mermaid-compiled', { lines: mermaid.split('\n').length });
   if (table) onProgress('table-compiled', { lines: table.split('\n').length });
-  onProgress('outputs-compiled', { outputFormat, totalMs: Date.now() - t0 });
+  onProgress('outputs-compiled', { outputFormat, explanationFormat, totalMs: Date.now() - t0 });
 
   return {
     repo: { path: repo.path, head: repo.head, branch: repo.branch, commitDate: repo.commitDate ?? null, authors: repo.authors ?? [], source: repo.source, remoteUri: repo.remoteUri ?? null },
     explanation,
+    explanationFormat,
+    structured,
     graphStats: { nodes: graph.nodes.length, edges: graph.edges.length, deterministicEdges: graph.edges.filter((e) => e.source === 'deterministic').length },
     surface: graph.surface,
     outputFormat,

@@ -46,14 +46,26 @@ const INVALID_PACKAGE_RE = /[\s{}()\[\];,=+*|&^%$#@!~<>?]/;
 /** Well-known internal path aliases that are not packages at all. */
 const INTERNAL_ALIAS_RE = /^@\//;
 
+/** Map a file-level import kind to a deterministic edge type (architxt vocabulary where it fits). */
+export function edgeTypeForKind(kind) {
+  switch (kind) {
+    case 'dynamic-import': return 'loads';
+    case 're-export': return 're-exports';
+    case 'require': return 'depends-on';
+    case 'py-import': return 'depends-on';
+    case 'import': return 'depends-on';
+    default: return 'depends-on';
+  }
+}
+
 /**
  * Build the deterministic node list from scan facts.
  * In-repo nodes come from the universe; external nodes are derived from
  * external packages + consumed literal URLs + env keys (see surface.js).
  * @returns {{components: Map, nodes: Array<{id,path,group}>}}
  */
-export function buildNodes(detFacts, depth) {
-  const components = buildNodeUniverse(detFacts, depth);
+export function buildNodes(detFacts, depth, grouping = 'dir') {
+  const components = buildNodeUniverse(detFacts, depth, grouping);
   const nodes = universeNodes(components);
   return { components, nodes };
 }
@@ -68,7 +80,7 @@ export function buildEdges(detFacts, components, uniNodes) {
   const groupOf = new Map(); // file -> group key
   for (const [key, files] of components) for (const f of files) groupOf.set(f, key);
   const nodeIdOfGroup = new Map(uniNodes.map((n) => [n.group, n.id]));
-  const seen = new Set();
+  const seen = new Map(); // from->to key -> edge object
   const edges = [];
   for (const e of detFacts?.internal || []) {
     if (NON_PRODUCT.test(e.from) || NON_PRODUCT.test(e.to)) continue;
@@ -79,9 +91,17 @@ export function buildEdges(detFacts, components, uniNodes) {
     const to = nodeIdOfGroup.get(gTo);
     if (!from || !to || from === to) continue;
     const key = `${from}->${to}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    edges.push({ from, to, type: 'depends-on', label: 'imports', evidencePath: e.from, source: 'deterministic' });
+    const existing = seen.get(key);
+    const type = edgeTypeForKind(e.kind);
+    if (existing) {
+      // Keep the most specific kind when a component pair has mixed import kinds.
+      const rank = (t) => (t === 'loads' ? 2 : t === 're-exports' ? 1 : 0);
+      if (rank(type) > rank(existing.type)) existing.type = type;
+      continue;
+    }
+    const edge = { from, to, type, label: 'imports', evidencePath: e.from, evidenceKind: e.kind ?? null, source: 'deterministic' };
+    seen.set(key, edge);
+    edges.push(edge);
   }
   // Deterministic ordering: by from, then to.
   edges.sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
@@ -141,8 +161,8 @@ export function buildExternalNodes(detFacts, envKeys = []) {
  * Compose the full deterministic graph skeleton: universe nodes + external
  * nodes + component edges. Labels are anchored from symbol facts.
  */
-export function composeGraph(detFacts, symbolFacts, depth, externals = []) {
-  const { components, nodes: uniNodes } = buildNodes(detFacts, depth);
+export function composeGraph(detFacts, symbolFacts, depth, externals = [], grouping = 'dir', callSites = []) {
+  const { components, nodes: uniNodes } = buildNodes(detFacts, depth, grouping);
   const nodes = uniNodes.map((n) => ({ id: n.id, label: n.path, path: n.path, group: n.group, type: null }));
   nodes.push(...externals);
   const edges = buildEdges(detFacts, components, uniNodes);
@@ -165,6 +185,49 @@ export function composeGraph(detFacts, symbolFacts, depth, externals = []) {
     if (seenExt.has(key)) continue;
     seenExt.add(key);
     edges.push({ from, to: xid, type: 'calls', label: 'uses', evidencePath: e.from, source: 'deterministic' });
+  }
+  // Call-site edges: component -> external host (http) with verb+URL label,
+  // or component -> synthetic service node for client receivers (db/redis/...).
+  const extNodeByHost = new Map(); // url host -> external node id (created on demand)
+  const hostLabel = (host) => host.split('.').map((w) => w[0].toUpperCase() + w.slice(1)).join('.');
+  const ensureHostNode = (host) => {
+    const key = host.toLowerCase();
+    if (extNodeByHost.has(key)) return extNodeByHost.get(key);
+    // Reuse an existing external node whose label normalizes to the host, if any.
+    for (const x of externals) {
+      if (x.label.toLowerCase().replace(/[^a-z0-9.]/g, '') === key.replace(/[^a-z0-9.]/g, '')) {
+        extNodeByHost.set(key, x.id);
+        return x.id;
+      }
+    }
+    const id = `x${extNodeByHost.size + externals.length}`;
+    nodes.push({ id, label: hostLabel(host), path: null, type: 'external service' });
+    extNodeByHost.set(key, id);
+    return id;
+  };
+  const clientNodeByLabel = new Map(); // receiver name -> synthetic node id
+  const ensureClientNode = (label) => {
+    if (clientNodeByLabel.has(label)) return clientNodeByLabel.get(label);
+    const id = `s${clientNodeByLabel.size}`;
+    nodes.push({ id, label, path: null, type: 'service', group: null });
+    clientNodeByLabel.set(label, id);
+    return id;
+  };
+  const seenCall = new Set();
+  for (const c of callSites || []) {
+    const gid = groupOf.get(c.from);
+    const from = gid ? nodeIdOfGroup.get(gid) : null;
+    if (!from) continue;
+    let to;
+    if (c.kind === 'http') {
+      to = ensureHostNode(c.target);
+    } else {
+      to = ensureClientNode(c.target);
+    }
+    const key = `${from}->${to}|${c.label}`;
+    if (seenCall.has(key)) continue;
+    seenCall.add(key);
+    edges.push({ from, to, type: c.type, label: c.label, detLabel: c.label, evidencePath: c.from, source: 'deterministic' });
   }
   edges.sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
   const graph = { nodes, edges };

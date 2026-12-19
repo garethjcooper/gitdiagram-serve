@@ -121,6 +121,35 @@ restart clears the same cache.
 
 - `GITDIAGRAM_SERVE_LLM_TEMPERATURE` — sampling temperature for both LLM
   planner passes. Default `0.0` (deterministic); invalid values fall back to `0.0`.
+- `GITDIAGRAM_SERVE_EXPLANATION_FORMAT` — `summary` (default) or `full`. In
+  `summary` mode the LLM writes only the "purpose and principal workflow"
+  paragraph and the response gains a `structured` field: a deterministic
+  `## Components` / `## Relationships` report compiled from the graph skeleton
+  (`report.js`), byte-identical across runs at the same HEAD. `full` keeps the
+  legacy free-text explanation with LLM-derived sections. Per-request override:
+  `options.explanationFormat`.
+- `GITDIAGRAM_SERVE_UNIVERSE_GROUPING` — `dir` (default) groups subsystem nodes
+  by directory prefix at `universeDepth`; `community` instead runs
+  deterministic label-propagation community detection over the import graph
+  (edge density, not folder layout) and keys each community by its
+  representative directory (`#2`, `#3`… on collisions). Per-request override:
+  `options.universeGrouping`. Deterministic edge types derive from the import
+  kind: `dynamic-import` → `loads`, `re-export` → `re-exports`, everything else
+  → `depends-on`.
+- Call-site extraction (`callsites.js`, always on): literal-URL HTTP calls
+  (`fetch`, `axios.*`, `axios({url})`, `requests`/`httpx`, and generic
+  `client.get/post/...('https://…')`) become deterministic `calls` edges to the
+  URL host with a `VERB url` label; whitelisted service-client receivers
+  (`db`/`redis`/`prisma`/…) with a quoted first arg become `reads`/`writes`
+  edges labelled e.g. `reads SELECT`. Variable-only URLs are not captured here
+  — the surface block's literal-URL host scan covers those.
+- Route coverage: Python FastAPI/Flask routers are tracked per variable —
+  `APIRouter(prefix=...)` / `Blueprint(url_prefix=...)` plus
+  `app.include_router(var, prefix=...)` mounts are composed across files, so
+  hindsight-style split routers emit full external paths (e.g.
+  `/v1/default/banks/{bank_id}/memories/retain`). Decorators bind to any
+  receiver var (`@banks.post(...)`), and `websocket`/`head`/`route` are
+  recognised alongside the usual verbs.
 - `GITDIAGRAM_SERVE_EDGE_VOCABULARY` — when set to `1`/`true`/`on`, both LLM
   planner prompts get an "Edge/Relationship vocabulary" fragment appended that
   guides relationship labels to the architxt standard vocabulary:

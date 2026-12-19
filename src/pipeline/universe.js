@@ -47,11 +47,23 @@ export function dirKey(p, depth = 3) {
  * one node per directory (a 200-file flat component becomes src/, src/pipeline/,
  * test/ — never one giant node). Layout-agnostic: the key is the file's own
  * directory truncated to depth.
+ *
+ * grouping='community' instead runs deterministic label-propagation community
+ * detection over the import graph and keys nodes by community (labelled with
+ * the community's representative directory for readability) — grouping follows
+ * edge density, not folder layout.
+ *
  * @param {{internal: Array<{from: string, to: string}>}} detFacts
  * @param {number} depth directory depth for node granularity
+ * @param {'dir'|'community'} grouping
  * @returns {Map<string, string[]>} group key -> member file paths
  */
-export function buildNodeUniverse(detFacts, depth = 3) {
+export function buildNodeUniverse(detFacts, depth = 3, grouping = 'dir') {
+  const edges = (detFacts?.internal || []).filter(
+    (e) => e.from !== e.to && !NON_PRODUCT.test(e.from) && !NON_PRODUCT.test(e.to),
+  );
+  if (grouping === 'community') return communityGroups(edges, depth);
+
   const parent = new Map();
   const find = (x) => {
     if (!parent.has(x)) parent.set(x, x);
@@ -63,9 +75,7 @@ export function buildNodeUniverse(detFacts, depth = 3) {
   };
   const union = (a, b) => parent.set(find(a), find(b));
 
-  for (const e of detFacts?.internal || []) {
-    if (e.from !== e.to && !NON_PRODUCT.test(e.from) && !NON_PRODUCT.test(e.to)) union(e.from, e.to);
-  }
+  for (const e of edges) union(e.from, e.to);
   const membersByRoot = new Map();
   for (const f of parent.keys()) {
     if (NON_PRODUCT.test(f)) continue;
@@ -83,6 +93,81 @@ export function buildNodeUniverse(detFacts, depth = 3) {
     }
   }
   for (const [k, files] of byKey) byKey.set(k, [...new Set(files)]);
+  return byKey;
+}
+
+/**
+ * Deterministic community detection (label propagation) over the import
+ * graph, then key each community by its representative directory at `depth`
+ * (collisions get a #2, #3 suffix). Fully deterministic: nodes and neighbor
+ * lists are processed in sorted order, ties break to the smallest community
+ * id, iteration stops at a fixed point or MAX_ROUNDS.
+ */
+const COMMUNITY_MAX_ROUNDS = 20;
+
+function communityGroups(edges, depth) {
+  const adj = new Map(); // file -> Set<file>
+  const files = new Set();
+  for (const e of edges) {
+    files.add(e.from); files.add(e.to);
+    if (!adj.has(e.from)) adj.set(e.from, new Set());
+    if (!adj.has(e.to)) adj.set(e.to, new Set());
+    adj.get(e.from).add(e.to);
+    adj.get(e.to).add(e.from);
+  }
+  const sorted = [...files].sort();
+  let comm = new Map(sorted.map((f, i) => [f, i])); // initial: own community, ids in sorted order
+  for (let round = 0; round < COMMUNITY_MAX_ROUNDS; round++) {
+    let changed = false;
+    const next = new Map();
+    for (const f of sorted) {
+      const counts = new Map();
+      for (const nb of [...(adj.get(f) || [])].sort()) {
+        const c = comm.get(nb);
+        counts.set(c, (counts.get(c) || 0) + 1);
+      }
+      // Standard LPA: adopt the neighbor label with the highest count; ties
+      // (incl. vs own label) keep the current label. Entries iterated in
+      // ascending community id, strict > keeps the first/smallest on ties.
+      let best = comm.get(f);
+      let bestN = counts.get(best) || 0;
+      for (const [c, n] of [...counts.entries()].sort((a, b) => a[0] - b[0])) {
+        if (n > bestN) { best = c; bestN = n; }
+      }
+      next.set(f, best);
+      if (best !== comm.get(f)) changed = true;
+    }
+    comm = next;
+    if (!changed) break;
+  }
+  // Renumber communities 0..k in order of first appearance over sorted files.
+  const renum = new Map();
+  let nextId = 0;
+  for (const f of sorted) {
+    const c = comm.get(f);
+    if (!renum.has(c)) renum.set(c, nextId++);
+  }
+  const members = new Map(); // community id -> files
+  for (const f of sorted) {
+    const id = renum.get(comm.get(f));
+    if (!members.has(id)) members.set(id, []);
+    members.get(id).push(f);
+  }
+  // Key by representative directory (shortest path, then alpha) at depth.
+  const byKey = new Map();
+  const used = new Set();
+  for (const id of [...members.keys()].sort((a, b) => a - b)) {
+    const filesOf = members.get(id);
+    const rep = filesOf.slice().sort((a, b) => a.length - b.length || a.localeCompare(b))[0];
+    let key = dirKey(rep, depth);
+    if (used.has(key)) {
+      let n = 2;
+      while (used.has(`${key}#${n}`)) n++;
+      key = `${key}#${n}`;
+    }
+    used.add(key);
+    byKey.set(key, filesOf);
+  }
   return byKey;
 }
 

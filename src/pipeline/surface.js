@@ -12,7 +12,9 @@ import { extractRoutesForPath } from './scanner.js';
 const ROUTE_RE = /\b(?:app|router|server|fastify|express)\.(?:get|post|put|patch|delete|all|route)\(\s*['"`]([^'"`]+)['"`]/g;
 const BARE_ROUTE_RE = /\b(?:get|post|put|patch|delete)\(\s*['"`](\/[a-zA-Z0-9\-_:/.{}]*)['"`]/g;
 // Python FastAPI/Flask decorators: @app.get("/x") / @router.post("/y")
-const PY_ROUTE_RE = /@(?:app|router|api|bp)\.(?:get|post|put|patch|delete|websocket)\(\s*['"`]([^'"`]+)['"`]/g;
+// Python FastAPI/Flask decorators: @app.get("/x") / @router.post("/y") /
+// @<anyvar>.get("/z") — the receiver var name does not matter for extraction.
+const PY_ROUTE_RE = /@([A-Za-z_]\w*)\.(?:get|post|put|patch|delete|websocket|head|route)\(\s*['"`]([^'"`]+)['"`]/g;
 // Router prefixes: APIRouter(prefix="/v1/x") / include_router(r, prefix="/v1/x")
 const PY_PREFIX_RE = /prefix\s*=\s*['"`]([^'"`]+)['"`]/g;
 const URL_RE = /\bhttps?:\/\/[a-zA-Z0-9.\-]+(?::\d+)?(?:\/[a-zA-Z0-9\-_./]*)?/g;
@@ -28,15 +30,45 @@ const NON_RUNTIME_FILE_RE = /(^|\/)(test|tests|__tests__|spec|e2e|fixtures?|mock
  * Also composes file-local router prefixes: if the file declares
  * prefix="/v1/default/banks", routes like "/{bank_id}" are emitted as
  * both the raw fragment and the prefixed full path.
+ *
+ * Returns { routes: string[], routerVars: Map<varName, prefix> } so callers
+ * can compose cross-file mounts (include_router).
  */
 export function extractRoutes(content) {
+  const { routes } = extractRoutesWithVars(content);
+  return routes;
+}
+
+/** Like extractRoutes but also returns declared router variable -> prefix. */
+export function extractRoutesWithVars(content) {
   const routes = new Set();
   const prefixes = new Set();
+  const routerVars = new Map(); // var name -> prefix (APIRouter(prefix=...) / Flask Blueprint)
+  const routesByVar = new Map(); // var name -> raw route fragments declared via @<var>.<verb>
+  // Decorator routes bind to their receiver var: @banks.post("/x") -> banks
+  const DECOR_RE = /@([A-Za-z_]\w*)\.(get|post|put|patch|delete|websocket|head|route)\(\s*['"`]([^'"`]+)['"`]/g;
+  for (const m of content.matchAll(DECOR_RE)) {
+    const [, varName, , raw] = m;
+    if (!raw.startsWith('/')) continue;
+    routes.add(raw);
+    if (!routesByVar.has(varName)) routesByVar.set(varName, new Set());
+    routesByVar.get(varName).add(raw);
+  }
   for (const m of content.matchAll(PY_PREFIX_RE)) {
     const p = m[1];
     if (p.startsWith('/')) prefixes.add(p.replace(/\/+$/, ''));
   }
-  for (const re of [ROUTE_RE, BARE_ROUTE_RE, PY_ROUTE_RE]) {
+  // var = APIRouter(prefix="/x")  /  var = Blueprint("name", __name__, url_prefix="/x")
+  const ROUTER_VAR_RE = /\b([A-Za-z_]\w*)\s*=\s*(?:APIRouter|Blueprint)\s*\([^)]*?(?:prefix|url_prefix)\s*=\s*['"`]([^'"`]+)['"`]/g;
+  for (const m of content.matchAll(ROUTER_VAR_RE)) {
+    const p = m[2];
+    if (p.startsWith('/')) {
+      routerVars.set(m[1], p.replace(/\/+$/, ''));
+      prefixes.add(p.replace(/\/+$/, ''));
+    }
+  }
+  for (const re of [ROUTE_RE, BARE_ROUTE_RE]) {
+    re.lastIndex = 0;
     for (const m of content.matchAll(re)) {
       const r = m[1];
       if (!r.startsWith('/')) continue;
@@ -46,7 +78,53 @@ export function extractRoutes(content) {
       }
     }
   }
-  return [...routes].sort();
+  // Compose file-local prefix variants for each var's decorated routes too.
+  for (const [varName, vars] of routesByVar) {
+    const prefix = routerVars.get(varName);
+    for (const r of vars) {
+      if (prefix) routes.add(r === '/' ? prefix : `${prefix}${r}`);
+    }
+  }
+  return { routes: [...routes].sort(), routerVars, routesByVar };
+}
+
+/** include_router(routerVar[.router], prefix="/x") — compose mount prefixes per router var. */
+const INCLUDE_RE = /\binclude_router\s*\(\s*([A-Za-z_]\w*)(?:\.router)?\s*(?:,\s*prefix\s*=\s*['"`]([^'"`]+)['"`])?/g;
+
+/**
+ * Compose cross-file route mounts: given the main file's include_router calls
+ * and a map of router var -> file-local prefix (from extractRoutesWithVars of
+ * each module), emit full external paths for every route of mounted routers.
+ * @returns {Array<{varName: string, mountPrefix: string|null}>}
+ */
+export function extractMounts(content) {
+  const mounts = [];
+  for (const m of content.matchAll(INCLUDE_RE)) {
+    mounts.push({ varName: m[1], mountPrefix: m[2] && m[2].startsWith('/') ? m[2].replace(/\/+$/, '') : (m[2] || null) });
+  }
+  return mounts;
+}
+
+/**
+ * Full-route composition across a repo: routes declared on router vars get
+ * prefixed by (router's own prefix) + (include_router prefix). Callers pass
+ * per-file { routerVars, routesByVar } — see collectSurfaceFacts.
+ */
+export function composeMountedRoutes(fileRoutes, mounts) {
+  // fileRoutes: Map<varName, {prefix, routes[]}> (routes = RAW fragments for the var);
+  // mounts: [{varName, mountPrefix}]
+  const out = new Set();
+  for (const mount of mounts) {
+    const fr = fileRoutes.get(mount.varName);
+    if (!fr) continue;
+    for (const r of fr.routes) {
+      let full = r;
+      if (fr.prefix) full = r === '/' ? fr.prefix : `${fr.prefix}${r}`;
+      if (mount.mountPrefix) full = full === '/' ? mount.mountPrefix : `${mount.mountPrefix}${full}`;
+      out.add(full);
+    }
+  }
+  return [...out].sort();
 }
 
 /** Hosts that are never meaningful "consumed services". */
@@ -104,11 +182,26 @@ export async function collectSurfaceFacts(repo, opts = {}) {
   // via many distinct URL paths; one row per host carries one evidence path.
   const consumedByHost = new Map();
   const seenUrls = new Set();
+  const fileRoutes = new Map(); // router var -> { prefix, routes[] } (Python)
+  const mounts = []; // [{ varName, mountPrefix }] from include_router calls
   for (const f of sourceFiles) {
     const content = await readSourceFile(repo, f);
     if (content == null) continue;
     const head = content.slice(0, maxBytes);
     for (const r of await extractRoutesForPath(f, head)) exposed.add(r);
+    // Track router var -> {prefix, routes} for cross-file mount composition.
+    if (/\.py$/i.test(f)) {
+      const { routesByVar, routerVars } = extractRoutesWithVars(head);
+      for (const [varName, varRoutes] of routesByVar) {
+        fileRoutes.set(varName, { prefix: routerVars.get(varName) || null, routes: [...varRoutes] });
+      }
+      // remember mounts declared in this file (usually the entrypoint)
+      for (const m of extractMounts(head)) {
+        const existing = mounts.find((x) => x.varName === m.varName);
+        if (existing) existing.mountPrefix = m.mountPrefix ?? existing.mountPrefix;
+        else mounts.push(m);
+      }
+    }
     for (const u of extractLiteralUrls(head)) {
       if (seenUrls.has(u)) continue;
       seenUrls.add(u);
@@ -117,6 +210,8 @@ export async function collectSurfaceFacts(repo, opts = {}) {
       if (!consumedByHost.has(host)) consumedByHost.set(host, { target: host, via: 'code', evidencePath: f });
     }
   }
+  // Compose mounted routes: router's own prefix + include_router prefix.
+  for (const r of composeMountedRoutes(fileRoutes, mounts)) exposed.add(r);
   return {
     exposed: [...exposed].sort().map((detail) => ({ kind: 'route', detail, confidence: 'candidate' })),
     consumedCode: [...consumedByHost.values()].sort((a, b) => a.target.localeCompare(b.target)),

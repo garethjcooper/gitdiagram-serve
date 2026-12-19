@@ -300,7 +300,7 @@ export async function parseRoutes(p, content) {
       if (call && call.type === 'call') {
         const fn = call.childForFieldName('function');
         const fnText = fn ? fn.text : '';
-        if (/\.(get|post|put|patch|delete|websocket|route)$/.test(fnText)) {
+        if (/\.(get|post|put|patch|delete|websocket|head|route)$/.test(fnText)) {
           const args = call.childForFieldName('arguments');
           const first = args?.namedChild(0);
           const s = first ? stringText(first) : null;
@@ -308,12 +308,12 @@ export async function parseRoutes(p, content) {
         }
       }
     }
-    // JS: app.get('/x', ...) / router.post('/y')
+    // route registrations: app.get('/x', ...), router.post('/y'), @anyvar.get("/z") (AST)
     if (n.type === 'call_expression') {
       const fn = n.childForFieldName('function');
       if (fn && fn.type === 'member_expression') {
         const prop = fn.childForFieldName('property');
-        if (prop && /^(get|post|put|patch|delete|all|route|use)$/.test(prop.text)) {
+        if (prop && /^(get|post|put|patch|delete|all|route|use|websocket|head)$/.test(prop.text)) {
           const args = n.childForFieldName('arguments');
           const first = args?.namedChild(0);
           const s = first ? stringText(first) : null;
