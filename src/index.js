@@ -19,6 +19,7 @@ import './env.js';
 import http from 'node:http';
 import { analyzeRepository } from './pipeline/index.js';
 import { clearSymbolCache, symbolCacheSize } from './pipeline/deterministic.js';
+import { formatConfigReport, resolveLogConfigEnabled } from './config-report.js';
 
 const PORT = Number(process.env.GITDIAGRAM_SERVE_PORT || 5002);
 const VERBOSE = process.env.GITDIAGRAM_SERVE_LOG_LEVEL === 'debug';
@@ -90,4 +91,5 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   console.log(`gitdiagram-serve listening on :${PORT}`);
+  if (resolveLogConfigEnabled()) console.log(formatConfigReport());
 });
