@@ -133,10 +133,13 @@ export function selectLevel(levels, maxBlocks = 12, requested = null) {
   if (Number.isInteger(requested) && requested >= 0 && requested < levels.length) {
     return { level: levels[requested], index: requested };
   }
+  // levels[] is finest-first; coarsest = last. Pick the coarsest level that
+  // fits the budget. If NONE fits (many disconnected singletons stop merging
+  // early), fall back to the COARSEST level (smallest count) — never level 0.
   for (let i = levels.length - 1; i >= 0; i--) {
     if (levels[i].count <= maxBlocks) return { level: levels[i], index: i };
   }
-  return { level: levels[0], index: 0 };
+  return { level: levels[levels.length - 1], index: levels.length - 1 };
 }
 
 /** Hub representative for a group: most inbound imports; ties: non-__init__, shortest, alpha. */

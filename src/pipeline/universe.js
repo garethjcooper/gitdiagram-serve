@@ -11,7 +11,7 @@
  * nodes.
  */
 
-/** Test/spec/mock/config/type-decl files are not product components. */
+/** Test/spec/mock/config/type-decl and build-output files are not product components. */
 export const NON_PRODUCT = new RegExp(
   [
     '(?:^|\\/)(?:test|tests|__tests__|spec|e2e|fixtures?|mocks?)(?:\\/|$)',
@@ -22,6 +22,7 @@ export const NON_PRODUCT = new RegExp(
     '(?:^|\\/)testing\\/',
     '\\.(?:config|setup)\\.[cm]?[jt]sx?$',  // eslint.config.mjs, next.config.ts, ...
     '\\.d\\.[cm]?ts$',                        // *.d.ts
+    '(?:^|\\/)(?:build|dist|out|\.next|\.nuxt|coverage|vendor|node_modules)(?:\\/|$)', // generated/bundled output
   ].join('|'),
   'i',
 );

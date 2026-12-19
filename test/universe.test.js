@@ -50,17 +50,26 @@ test('hierarchy: merges by edge weight — tightly-coupled dirs merge first', ()
   }
 });
 
-test('hierarchy: selectLevel picks coarsest level with <= maxBlocks', () => {
-  // levels[] is finest-first (index 0 = most groups, last = coarsest/1).
+test('hierarchy: selectLevel picks coarsest fitting level; falls back to COARSEST (never level 0) when nothing fits', () => {
+  // levels[] is finest-first (index 0 = most groups, last = coarsest).
   const levels = [
-    { groups: new Map([['a', ['a']], ['b', ['b']], ['c', ['c']]]), count: 3 },
-    { groups: new Map([['g1', ['a','b']], ['g2', ['c']]]), count: 2 },
-    { groups: new Map([['g1', ['a','b','c']]]), count: 1 },
+    { groups: new Map([['a', ['a']], ['b', ['b']], ['c', ['c']], ['d', ['d']], ['e', ['e']]]), count: 5 },
+    { groups: new Map([['g', ['a','b']], ['c', ['c']], ['d', ['d']], ['e', ['e']]]), count: 4 },
+    { groups: new Map([['g', ['a','b','c','d','e']]]), count: 3 },
   ];
   assert.equal(selectLevel(levels, 12).index, 2, 'coarsest within budget wins');
-  assert.equal(selectLevel(levels, 3).index, 2, 'all levels fit budget 3 -> coarsest');
-  assert.equal(selectLevel(levels, 2).index, 2, 'coarsest(1) fits, so it wins over level 1');
+  assert.equal(selectLevel(levels, 4).index, 2, 'level 2 (count 3) is coarsest with count<=4');
+  // Nothing fits budget 2 -> coarsest overall (index 2), never level 0
+  assert.equal(selectLevel(levels, 2).index, 2, 'fallback is coarsest, not level 0');
   assert.equal(selectLevel(levels, 12, 0).index, 0, 'explicit level wins');
+});
+
+test('universe: build/dist/out/.next output dirs are not product components', () => {
+  const detFacts = { internal: [{ from: 'src/a.js', to: 'src/b.js', kind: 'import' }], external: [] };
+  const allFiles = ['src/a.js', 'src/b.js', 'architxt-docs/build/assets/js/x.js', 'ui/.next/static/chunk.js', 'dist/bundle.js'];
+  const u = buildNodeUniverse(detFacts, allFiles, { level: 0 });
+  const all = [...u.components.values()].flat();
+  assert.ok(!all.some((f) => /(^|\/)(build|dist|\.next)(\/|$)/.test(f)), `build output excluded: ${all.join(',')}`);
 });
 
 test('hierarchy: deterministic — identical runs produce identical levels', () => {

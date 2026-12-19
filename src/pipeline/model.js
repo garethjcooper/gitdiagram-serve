@@ -14,7 +14,7 @@ import { buildNodeUniverse, universeNodes, dirKey } from './universe.js';
 import { anchorGraphLabels } from './anchor.js';
 import { auditConnectivity } from './connectivity.js';
 
-/** Test/spec/config/type-decl files are excluded upstream by universe.js; keep the same guard for edges. */
+/** Test/spec/config/type-decl/build-output files are excluded upstream by universe.js; keep the same guard for edges. */
 const NON_PRODUCT = new RegExp(
   [
     '(?:^|\\/)(?:test|tests|__tests__|spec|e2e|fixtures?|mocks?)(?:\\/|$)',
@@ -25,6 +25,7 @@ const NON_PRODUCT = new RegExp(
     '(?:^|\\/)testing\\/',
     '\\.(?:config|setup)\\.[cm]?[jt]sx?$',
     '\\.d\\.[cm]?ts$',
+    '(?:^|\\/)(?:build|dist|out|\.next|\.nuxt|coverage|vendor|node_modules)(?:\\/|$)',
   ].join('|'),
   'i',
 );
