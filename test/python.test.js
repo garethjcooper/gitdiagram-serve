@@ -36,6 +36,28 @@ test('python: resolvePythonModule handles dot-levels', () => {
   assert.equal(resolvePythonModule('hindsight_api/worker/main.py', '..engine', pyFiles), 'hindsight_api/engine/__init__.py');
 });
 
+test('python: monorepo absolute imports tail-match anywhere in the repo', () => {
+  // Package not at repo root (hindsight-style layout): hindsight-api-slim/hindsight_api/...
+  const mono = new Set([
+    'hindsight-api-slim/hindsight_api/__init__.py',
+    'hindsight-api-slim/hindsight_api/config.py',
+    'hindsight-api-slim/hindsight_api/api/http.py',
+  ]);
+  assert.equal(
+    resolvePythonModule('hindsight-api-slim/hindsight_api/api/http.py', 'hindsight_api.config', mono),
+    'hindsight-api-slim/hindsight_api/config.py',
+    'absolute import tail-matches nested package'
+  );
+  assert.equal(
+    resolvePythonModule('hindsight-api-slim/hindsight_api/api/http.py', 'hindsight_api.api.http', mono),
+    'hindsight-api-slim/hindsight_api/api/http.py',
+    'deeper module tail-match'
+  );
+  // repo-root resolution still wins when present
+  const both = new Set(['pkg/mod.py', 'sub/pkg/mod.py']);
+  assert.equal(resolvePythonModule('sub/x.py', 'pkg.mod', both), 'pkg/mod.py', 'repo-root candidate takes precedence');
+});
+
 test('python: symbol extraction from def/class/constants', () => {
   const content = [
     'DEFAULT_TIMEOUT = 30',

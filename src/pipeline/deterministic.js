@@ -48,6 +48,32 @@ export function resolveSpecifier(fromPath, spec, fileSet) {
 }
 
 /** Resolve a Python module path (dots -> slashes) against the repo file set; null if external. */
+// Cache: fileSet -> Map(tail suffix -> full path), built lazily on first absolute lookup.
+// Lets absolute imports like `hindsight_api.config` resolve in monorepos where the
+// package is not at the repo root (e.g. hindsight-api-slim/hindsight_api/config.py).
+const pyTailIndex = new WeakMap();
+function tailLookup(fileSet, parts) {
+  let idx = pyTailIndex.get(fileSet);
+  if (!idx) {
+    idx = new Map();
+    for (const f of fileSet) {
+      if (!f.endsWith('.py')) continue;
+      // index every suffix of the path WITHOUT the .py extension:
+      // 'a/b/c.py' -> keys 'a/b/c', 'b/c', 'c' (module-path form)
+      const noExt = f.slice(0, -3);
+      const segs = noExt.split('/');
+      for (let i = 0; i < segs.length; i++) {
+        const suf = segs.slice(i).join('/');
+        if (!idx.has(suf)) idx.set(suf, f);
+        if (!idx.has(suf + '/__init__')) idx.set(suf + '/__init__', f);
+      }
+    }
+    pyTailIndex.set(fileSet, idx);
+  }
+  const tail = parts.join('/');
+  return idx.get(tail) || idx.get(tail + '/__init__') || null;
+}
+
 export function resolvePythonModule(fromPath, mod, fileSet) {
   // Relative: from . import x / from ..pkg import y  -> leading dots count levels up
   let rel = mod;
@@ -56,12 +82,14 @@ export function resolvePythonModule(fromPath, mod, fileSet) {
   let baseDir = path.posix.dirname(fromPath);
   for (let i = 1; i < dots; i++) baseDir = path.posix.dirname(baseDir);
   const parts = rel ? rel.split('.') : [];
-  // Absolute import: resolve from repo root. Relative: from the file's package dir.
+  // Absolute import: repo root first, then tail-match anywhere in the repo (monorepo packages).
   const candidates = [];
   if (dots > 0) {
     candidates.push(parts.length ? path.posix.join(baseDir, ...parts) : baseDir);
   } else {
     candidates.push(path.posix.join(...parts)); // repo-root absolute
+    const tailHit = tailLookup(fileSet, parts);
+    if (tailHit) return tailHit;
   }
   for (const base of candidates) {
     for (const ext of ['.py', '/__init__.py']) {

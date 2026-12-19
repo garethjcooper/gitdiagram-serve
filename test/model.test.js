@@ -47,6 +47,18 @@ test('model: node set = universe components + derived externals, nothing invente
   assert.deepEqual(extLabels, ['Better Sqlite3', 'Openai']);
 });
 
+test('model: buildExternalNodes only emits top-level service env keys, not nested settings', () => {
+  const envKeys = [
+    'API_URL',                          // short but valid top-level coordinate -> node
+    'HINDSIGHT_API__ENGINE__EMBEDDINGS', // pydantic nested settings -> NOT a service
+    'DATABASE_URL',
+    'SOME_TOKEN',                      // not a coordinate suffix
+  ];
+  const ext = buildExternalNodes({ internal: [], external: [] }, envKeys);
+  const labels = ext.map((x) => x.label).sort();
+  assert.deepEqual(labels, ['Api Url', 'Database Url'], `got: ${labels.join(', ')}`);
+});
+
 test('model: edges are component-level imports, deterministic, no self/test edges', () => {
   const externals = buildExternalNodes(detFacts, []);
   const { graph, components, uniNodes } = composeGraph(detFacts, symbolFacts, 3, externals);

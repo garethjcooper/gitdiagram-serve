@@ -123,13 +123,15 @@ export function buildExternalNodes(detFacts, envKeys = []) {
     if (label && !labels.has(label)) labels.set(label, { label, kind: 'external service' });
   }
   // Env keys that look like service URLs/hosts become external nodes too.
+  // Only plain top-level coordinate keys (e.g. HINDSIGHT_API_URL) — nested
+  // pydantic-settings keys (double underscores) are internal config, not services.
+  const ENV_SVC_KEY_RE = /^[A-Z][A-Z0-9]*(?:_(?:URL|URI|HOST|ENDPOINT|BASE_URL))$/;
   for (const k of envKeys) {
-    if (/(URL|URI|HOST|ENDPOINT|BASE_URL)$/i.test(k)) {
-      const label = k.replace(/^GITDIAGRAM_SERVE_|^ARCHITXT_/, '').replace(/_/g, ' ')
-        .split(' ').filter(Boolean).map((w) => w[0] + w.slice(1).toLowerCase()).join(' ');
-      if (label && !GENERIC_EXTERNAL.test(label) && !labels.has(label)) {
-        labels.set(label, { label, kind: 'external service' });
-      }
+    if (!ENV_SVC_KEY_RE.test(k)) continue;
+    const label = k.replace(/^GITDIAGRAM_SERVE_|^ARCHITXT_/, '').replace(/_/g, ' ')
+      .split(' ').filter(Boolean).map((w) => w[0] + w.slice(1).toLowerCase()).join(' ');
+    if (label && !GENERIC_EXTERNAL.test(label) && !labels.has(label)) {
+      labels.set(label, { label, kind: 'external service' });
     }
   }
   return [...labels.values()].map((x, i) => ({ id: `x${i}`, label: x.label, path: null, type: 'external service' }));
