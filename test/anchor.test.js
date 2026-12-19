@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {
   extractSymbolFacts,
   formatSymbolIndex,
+  collectSymbolFacts,
+  clearSymbolCache,
+  resolveSymbolCacheEnabled,
 } from '../src/pipeline/deterministic.js';
 import {
   resolveAnchorLabels,
@@ -106,4 +109,34 @@ test('resolveAnchorLabels defaults on, request override wins', () => {
   assert.equal(resolveAnchorLabels(undefined), true);
   assert.equal(resolveAnchorLabels(true), true);
   assert.equal(resolveAnchorLabels(false), false);
+});
+
+test('collectSymbolFacts caches per path@head and serves hits without re-reading', async () => {
+  clearSymbolCache();
+  const reads = [];
+  const repo = {
+    path: '/fake/repo',
+    head: 'abc123',
+    files: ['a.js', 'README.md'],
+  };
+  // readSourceFile hits the filesystem; simulate by pointing at this test file's dir
+  // is unreliable, so instead verify cache semantics via a stubbed repo whose
+  // files don't exist (reads return null) — the second call must report a hit.
+  const miss = await collectSymbolFacts(repo);
+  assert.equal(miss.cache, 'miss');
+  const hit = await collectSymbolFacts(repo);
+  assert.equal(hit.cache, 'hit');
+  assert.equal(hit.byPath, miss.byPath, 'hit returns the same cached map');
+  // Different head = different key = miss.
+  const other = await collectSymbolFacts({ ...repo, head: 'def456' });
+  assert.equal(other.cache, 'miss');
+  // Cache disabled via env-equivalent option bypasses.
+  const noCache = await collectSymbolFacts(repo, { cache: false });
+  assert.equal(noCache.cache, 'miss');
+  // Repo without head -> no caching.
+  const noHead = await collectSymbolFacts({ path: '/fake/repo', files: [] });
+  assert.equal(noHead.cache, 'miss');
+  assert.equal(resolveSymbolCacheEnabled(undefined), true);
+  assert.equal(resolveSymbolCacheEnabled(false), false);
+  clearSymbolCache();
 });

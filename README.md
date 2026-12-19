@@ -106,3 +106,4 @@ See [.env.example](.env.example). Sampling caps (also overridable per request vi
 - `GITDIAGRAM_SERVE_SLUG_NODES` — prefix node labels with a repo-name slug, e.g. `architxt:API Server` (default **on**; set `0`/`false`/`off` to disable; per-request override `options.slugNodes`)
 - `GITDIAGRAM_SERVE_ANCHOR_LABELS` — anchor node labels to deterministic facts (top exported symbol of the node's path, path-basename fallback); external nodes keep LLM labels. Combined with the slug this yields stable cross-run identities like `architxt:Planner` (default **on**; set `0`/`false`/`off` to disable; per-request override `options.anchorLabels`)
 - `GITDIAGRAM_SERVE_MAX_SYMBOL_LINES` — exported-symbol facts injected into the prompt as the `<symbol_index>` block (default 300)
+- `GITDIAGRAM_SERVE_SYMBOL_CACHE` — cache the symbol pre-pass in-process keyed by `<repo path>@<HEAD>` (default **on**; set `0`/`false`/`off` to disable)

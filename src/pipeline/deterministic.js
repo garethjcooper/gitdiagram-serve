@@ -161,9 +161,32 @@ export function extractSymbolFacts(fromPath, content) {
 
 /**
  * Scan the repo's source files for exported symbols.
- * @returns {{byPath: Map<string, string[]>, scannedFiles: number}}
+ *
+ * Symbol facts are purely a function of the repo tree at HEAD, so they are
+ * cached in-process keyed by "<path>@<head>" — repeat analyses of the same
+ * commit skip all file reads. Cache can be disabled with
+ * GITDIAGRAM_SERVE_SYMBOL_CACHE=0/false/off/no (default on).
+ *
+ * @returns {{byPath: Map<string, string[]>, scannedFiles: number, cache: 'hit'|'miss'}}
  */
+const symbolCache = new Map();
+
+export function resolveSymbolCacheEnabled(requested) {
+  if (typeof requested === 'boolean') return requested;
+  const raw = String(process.env.GITDIAGRAM_SERVE_SYMBOL_CACHE ?? '1').toLowerCase();
+  return !['0', 'false', 'off', 'no'].includes(raw);
+}
+
+export function clearSymbolCache() {
+  symbolCache.clear();
+}
+
 export async function collectSymbolFacts(repo, opts = {}) {
+  const cacheKey = repo?.path && repo?.head ? `${repo.path}@${repo.head}` : null;
+  if (cacheKey && resolveSymbolCacheEnabled(opts.cache)) {
+    const hit = symbolCache.get(cacheKey);
+    if (hit) return { ...hit, cache: 'hit' };
+  }
   const maxFiles = opts.maxFiles ?? 2000;
   const symbolBytes = opts.symbolBytes ?? 65536;
   const byPath = new Map();
@@ -174,7 +197,9 @@ export async function collectSymbolFacts(repo, opts = {}) {
     const symbols = extractSymbolFacts(f, content.slice(0, symbolBytes));
     if (symbols.length) byPath.set(f, symbols);
   }
-  return { byPath, scannedFiles: files.length };
+  const result = { byPath, scannedFiles: files.length, cache: 'miss' };
+  if (cacheKey && resolveSymbolCacheEnabled(opts.cache)) symbolCache.set(cacheKey, { byPath, scannedFiles: files.length });
+  return result;
 }
 
 const MAX_SYMBOL_LINES = Number(process.env.GITDIAGRAM_SERVE_MAX_SYMBOL_LINES || 300);

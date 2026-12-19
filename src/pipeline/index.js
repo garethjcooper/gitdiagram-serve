@@ -40,7 +40,7 @@ export async function analyzeRepository(repoRef, options = {}, onProgress = () =
   onProgress('surface-prepass', { manifestFiles: manifestScan.files.length, exposedPorts: manifestScan.exposedPorts, envKeys: envKeys.length });
   const symbolFacts = await collectSymbolFacts(repo, { maxFiles: options.maxFactFiles, headBytes: options.maxFactHeadBytes });
   sourceContext.symbolIndex = formatSymbolIndex(symbolFacts);
-  onProgress('symbol-prepass', { filesWithSymbols: symbolFacts.byPath.size, scannedFiles: symbolFacts.scannedFiles });
+  onProgress('symbol-prepass', { filesWithSymbols: symbolFacts.byPath.size, scannedFiles: symbolFacts.scannedFiles, cache: symbolFacts.cache });
   const explanation = await generateExplanation(sourceContext, options);
   onProgress('explanation-done', { words: explanation.text.split(/\s+/).length, promptTokens: explanation.usage.promptTokens, completionTokens: explanation.usage.completionTokens });
   explanation.deterministicFacts = sourceContext.deterministicFacts;
