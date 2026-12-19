@@ -28,12 +28,13 @@ test('report: contains Components grouped by subsystem and Relationships with ev
   const { graph } = composeGraph(detFacts, symbolFacts, 2, externals);
   const md = compileStructuredReport(graph);
   assert.match(md, /## Components/);
-  assert.match(md, /### src\/pipeline/);
+  assert.match(md, /\| Subsystem \| Component \| Representative path \|/);
+  assert.match(md, /\| src\/pipeline \| \*\*.*\*\* \| `src\/pipeline\//);
   assert.match(md, /## Relationships/);
   assert.match(md, /\| \*\*.*\*\* \| depends-on \| \*\*.*\*\* \| `src\/index\.js` \|/);
   assert.match(md, /\| From \| Relationship \| To \| Evidence \|/);
-  // external node section present
-  assert.match(md, /### External systems/);
+  // external node appears as an (external) row in the single table
+  assert.match(md, /\| \(external\) \| \*\*Redis\*\* \| — \|/);
 });
 
 test('report: ignores LLM annotation fields (description/prose edge labels)', () => {
@@ -55,12 +56,15 @@ test('report: empty graph renders placeholders, no throw', () => {
   assert.match(md, /\| \(none\) \| \| \| \|/);
 });
 
-test('report: components render as per-group tables with header rows', () => {
+test('report: single Components table with Subsystem column, no per-group headings', () => {
   const externals = buildExternalNodes(detFacts, []);
   const { graph } = composeGraph(detFacts, symbolFacts, 2, externals);
   const md = compileStructuredReport(graph);
-  assert.match(md, /### src\/pipeline\n\n\| Component \| Representative path \|\n\|---\|---\|/);
-  assert.match(md, /### External systems\n\n\| External system \|\n\|---\|/);
-  // no bullet-style rows remain
-  assert.ok(!md.includes('- **'), 'no legacy bullet rows');
+  assert.match(md, /## Components\n\n\| Subsystem \| Component \| Representative path \|\n\|---\|---\|---\|/);
+  assert.match(md, /\| src\/pipeline \| \*\*Planner\*\* \| `src\/pipeline\/planner\.js` \|/);
+  assert.match(md, /\| \(external\) \| \*\*Redis\*\* \| — \|/);
+  // no per-group ### headings or bullet rows remain under Components
+  const componentsSection = md.split('## Components')[1].split('## Relationships')[0];
+  assert.ok(!componentsSection.includes('### '), 'no per-group headings');
+  assert.ok(!componentsSection.includes('- **'), 'no bullet rows');
 });

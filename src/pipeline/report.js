@@ -35,25 +35,20 @@ export function compileStructuredReport(graph) {
   const groupKeys = [...byGroup.keys()].sort((a, b) => a.localeCompare(b));
 
   const lines = ['## Components', ''];
+  lines.push('| Subsystem | Component | Representative path |', '|---|---|---|');
   for (const key of groupKeys) {
-    lines.push(`### ${cell(key)}`, '');
-    lines.push('| Component | Representative path |', '|---|---|');
     const members = byGroup.get(key).slice().sort((a, b) => cell(a.label).localeCompare(cell(b.label)));
     for (const n of members) {
-      lines.push(`| **${cell(n.label)}** | \`${cell(n.path)}\` |`);
+      lines.push(`| ${cell(key)} | **${cell(n.label)}** | \`${cell(n.path)}\` |`);
     }
-    lines.push('');
   }
 
   const externals = nodes.filter((n) => n.path == null);
-  if (externals.length) {
-    lines.push('### External systems', '');
-    lines.push('| External system |', '|---|');
-    for (const n of externals.slice().sort((a, b) => cell(a.label).localeCompare(cell(b.label)))) {
-      lines.push(`| **${cell(n.label)}** |`);
-    }
-    lines.push('');
+  for (const n of externals.slice().sort((a, b) => cell(a.label).localeCompare(cell(b.label)))) {
+    lines.push(`| (external) | **${cell(n.label)}** | — |`);
   }
+  if (!groupKeys.length && !externals.length) lines.push('| (none) | | |');
+  lines.push('');
 
   lines.push('## Relationships', '');
   lines.push('| From | Relationship | To | Evidence |', '|---|---|---|---|');
