@@ -24,7 +24,7 @@ export function resolveFixedUniverse(requested) {
 const NON_PRODUCT = /(^|\/)(test|tests|__tests__|spec|e2e|fixtures?|mocks?)(\/|$)|\.(test|spec|mock)\.[a-z]+$/i;
 
 /** Directory key for a path at the given depth: src/pipeline/planner.js @2 = "src/pipeline"; index.js = "(root)". */
-export function dirKey(p, depth = 2) {
+export function dirKey(p, depth = 3) {
   const dirParts = String(p).split('/').filter(Boolean).slice(0, -1);
   if (!dirParts.length) return '(root)';
   return dirParts.slice(0, depth).join('/');
@@ -40,7 +40,7 @@ export function dirKey(p, depth = 2) {
  * @param {number} depth directory depth for node granularity
  * @returns {Map<string, string[]>} group key -> member file paths
  */
-export function buildNodeUniverse(detFacts, depth = 2) {
+export function buildNodeUniverse(detFacts, depth = 3) {
   const parent = new Map();
   const find = (x) => {
     if (!parent.has(x)) parent.set(x, x);

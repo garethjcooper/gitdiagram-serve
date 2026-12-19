@@ -40,15 +40,41 @@ export function titleCase(name) {
     .join(' ');
 }
 
-/** Pick the anchor name for a path: shortest exported symbol, else basename. */
+/** Pick the anchor name for a path: basename-similar exported symbol, else basename. */
 export function anchorNameForPath(path, symbolFacts) {
   if (!path) return null;
   const symbols = symbolFacts?.byPath?.get(path);
   if (symbols?.length) {
-    const shortest = [...symbols].sort((a, b) => a.length - b.length || a.localeCompare(b))[0];
-    return titleCase(shortest);
+    const best = bestSymbolForPath(path, symbols);
+    if (best) return titleCase(best);
   }
   return titleCase(path.split('/').pop() || path);
+}
+
+/**
+ * Choose the most representative exported symbol for a file: prefer symbols
+ * sharing a token with the file basename (core.ts -> apiUrl beats random type
+ * exports), then shorter, then alphabetical for stability.
+ */
+/**
+ * Choose the most representative exported symbol for a file. Rule: use a
+ * symbol ONLY if it shares a token with the file basename (core.ts ->
+ * apiUrl beats Tag; cache.js -> cache beats stmt) — otherwise the basename
+ * itself is the better label than an arbitrary short export.
+ * Ties: shorter, then alphabetical, for stability.
+ */
+export function bestSymbolForPath(path, symbols) {
+  const base = (path.split('/').pop() || '').replace(/\.[^.]*$/, '');
+  // Split basename into lowercase tokens: "aql-view" -> aql, view; "GraphParser" -> graph, parser
+  const baseTokens = new Set(base.split(/(?<=[a-z0-9])(?=[A-Z])|[-_\s]+/).map((t) => t.toLowerCase()).filter((t) => t.length >= 3));
+  const symTokens = (s) => new Set(s.split(/(?<=[a-z0-9])(?=[A-Z])|[-_\s]+/).map((t) => t.toLowerCase()).filter((t) => t.length >= 3));
+  const matches = symbols.filter((s) => {
+    const sTokens = symTokens(s);
+    const sLow = s.toLowerCase();
+    return [...baseTokens].some((t) => sTokens.has(t) || sLow.includes(t) || sTokens.has(t.replace(/s$/, '')) || t.replace(/s$/, '') === sLow);
+  });
+  if (matches.length) return matches.sort((a, b) => a.length - b.length || a.localeCompare(b))[0];
+  return null; // caller falls back to basename
 }
 
 /**
@@ -74,8 +100,8 @@ export function anchorGraphLabels(graph, symbolFacts) {
     const symbols = symbolFacts?.byPath?.get(n.path);
     const cands = [];
     if (symbols?.length) {
-      const shortest = [...symbols].sort((a, b) => a.length - b.length || a.localeCompare(b))[0];
-      cands.push(titleCase(shortest));
+      const best = bestSymbolForPath(n.path, symbols);
+      if (best) cands.push(titleCase(best));
     }
     cands.push(titleCase(n.path));
     const parts = n.path.split('/');

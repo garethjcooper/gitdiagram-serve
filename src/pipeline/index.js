@@ -50,7 +50,7 @@ export async function analyzeRepository(repoRef, options = {}, onProgress = () =
   explanation.symbolIndex = sourceContext.symbolIndex;
   // Deterministic node universe from the import graph (default on;
   // options.fixedUniverse overrides env GITDIAGRAM_SERVE_FIXED_UNIVERSE).
-  const depth = Number(options.universeDepth ?? (process.env.GITDIAGRAM_SERVE_UNIVERSE_DEPTH || 2));
+  const depth = Number(options.universeDepth ?? (process.env.GITDIAGRAM_SERVE_UNIVERSE_DEPTH || 3));
   const components = buildNodeUniverse(detFacts, depth);
   const uniNodes = universeNodes(components);
   explanation.nodeUniverse = uniNodes.map((n) => `- ${n.id} path=${n.path} group=${n.group}`).join('\n');

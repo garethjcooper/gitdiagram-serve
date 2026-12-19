@@ -108,4 +108,4 @@ See [.env.example](.env.example). Sampling caps (also overridable per request vi
 - `GITDIAGRAM_SERVE_MAX_SYMBOL_LINES` — exported-symbol facts injected into the prompt as the `<symbol_index>` block (default 300)
 - `GITDIAGRAM_SERVE_SYMBOL_CACHE` — cache the symbol pre-pass in-process keyed by `<repo path>@<HEAD>` (default **on**; set `0`/`false`/`off` to disable)
 - `GITDIAGRAM_SERVE_FIXED_UNIVERSE` — derive the in-repo node set deterministically from the import graph (connected components grouped at directory depth) instead of letting the LLM choose nodes; the LLM only labels/types/edges them and may add external nodes (default **on**; per-request `options.fixedUniverse`, depth via `options.universeDepth`)
-- `GITDIAGRAM_SERVE_UNIVERSE_DEPTH` — directory depth for universe grouping, e.g. `src/pipeline` at depth 2 (default 2)
+- `GITDIAGRAM_SERVE_UNIVERSE_DEPTH` — directory depth for universe grouping, e.g. `server/src/services/trace` at depth 3 (default 3)

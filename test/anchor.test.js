@@ -11,6 +11,7 @@ import {
   resolveAnchorLabels,
   titleCase,
   anchorNameForPath,
+  bestSymbolForPath,
   anchorGraphLabels,
 } from '../src/pipeline/anchor.js';
 
@@ -57,15 +58,29 @@ test('titleCase normalizes kebab/snake/camel/paths', () => {
   assert.equal(titleCase('API'), 'API');
 });
 
-test('anchorNameForPath prefers shortest exported symbol, else basename', () => {
-  const facts = { byPath: new Map([['src/pipeline/planner.js', ['generateExplanation', 'generateGraph', 'chat']]]) };
-  assert.equal(anchorNameForPath('src/pipeline/planner.js', facts), 'Chat');
+test('anchorNameForPath prefers basename-similar symbol, else falls back to basename', () => {
+  const facts = { byPath: new Map([
+    ['src/pipeline/planner.js', ['generateExplanation', 'generatePlanner', 'chat']],
+    ['ui/lib/api/core.ts', ['API_URL', 'buildUrl', 'Tag']],
+    ['src/no-symbols.js', []],
+  ]) };
+  assert.equal(anchorNameForPath('src/pipeline/planner.js', facts), 'Generate Planner', 'planner token matches generatePlanner');
+  assert.equal(anchorNameForPath('ui/lib/api/core.ts', facts), 'Core', 'no api/core token in symbols => basename fallback Core');
   assert.equal(anchorNameForPath('src/no-symbols.js', facts), 'No Symbols');
   assert.equal(anchorNameForPath(null, facts), null);
 });
 
+test('bestSymbolForPath returns basename-matching symbol or null', () => {
+  assert.equal(bestSymbolForPath('ui/lib/api/core.ts', ['API_URL', 'buildUrl', 'Tag']), null, 'core.ts: no symbol shares core/api token');
+  assert.equal(bestSymbolForPath('ui/lib/api/urls.ts', ['API_URL', 'buildUrl', 'Tag']), 'API_URL', 'urls.ts: API_URL shares url token');
+  assert.equal(bestSymbolForPath('src/cache.js', ['stmt', 'cache', 'createCache']), 'cache');
+  assert.equal(bestSymbolForPath('src/pipeline/planner.js', ['generateExplanation', 'generatePlanner', 'chat']), 'generatePlanner');
+  assert.equal(bestSymbolForPath('src/pipeline/planner.js', ['generateExplanation', 'chat']), null, 'no planner token -> null');
+  assert.equal(bestSymbolForPath('ui/components/aql-view.tsx', ['AqlView', 'useAql', 'Tag']), 'useAql', 'both match aql token; shorter wins');
+});
+
 test('anchorGraphLabels rewrites pathed nodes, keeps external (path:null) labels', () => {
-  const facts = { byPath: new Map([['src/planner.js', ['generateGraph']]]) };
+  const facts = { byPath: new Map([['src/planner.js', ['generateGraph', 'runPlanner']]]) };
   const graph = {
     nodes: [
       { id: 'a', label: 'Graph Planner Service', path: 'src/planner.js' },
@@ -75,7 +90,7 @@ test('anchorGraphLabels rewrites pathed nodes, keeps external (path:null) labels
     edges: [{ from: 'a', to: 'c' }],
   };
   const counts = anchorGraphLabels(graph, facts);
-  assert.equal(graph.nodes[0].label, 'Generate Graph');
+  assert.equal(graph.nodes[0].label, 'Run Planner', 'planner token matches runPlanner');
   assert.equal(graph.nodes[1].label, 'Docling');
   assert.equal(graph.nodes[2].label, 'Hindsight Memory');
   assert.deepEqual(counts, { anchored: 2, kept: 1, collisions: 0 });
