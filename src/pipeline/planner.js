@@ -97,12 +97,13 @@ export async function generateGraph(explanation, options = {}) {
   const manifestBlock = explanation.deployManifests ? `\n\n<deploy_manifests>\n${explanation.deployManifests}\n</deploy_manifests>` : '';
   const envBlock = explanation.envKeys ? `\n\n<env_config>\n${explanation.envKeys}\n</env_config>` : '';
   const symbolBlock = explanation.symbolIndex ? `\n\n<symbol_index>\n${explanation.symbolIndex}\n</symbol_index>` : '';
+  const universeBlock = explanation.nodeUniverse ? `\n\n<node_universe>\n${explanation.nodeUniverse}\n</node_universe>` : '';
   let lastErr;
   // Two attempts: the graph pass is frequently truncated at low budgets on
   // smaller models — retry once with a larger budget before giving up.
   for (const budget of [maxTokens, 16384]) {
     const { text, usage } = await chat(
-      [{ role: 'system', content: GRAPH_PROMPT }, { role: 'user', content: `<explanation>\n${explanation.text}\n</explanation>${factsBlock}${manifestBlock}${envBlock}${symbolBlock}` }],
+      [{ role: 'system', content: GRAPH_PROMPT }, { role: 'user', content: `<explanation>\n${explanation.text}\n</explanation>${factsBlock}${manifestBlock}${envBlock}${symbolBlock}${universeBlock}` }],
       model,
       budget,
     );

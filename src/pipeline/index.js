@@ -16,6 +16,7 @@ import { collectDeterministicFacts, formatDeterministicFacts, collectEnvKeys, fo
 import { scanDeployManifests, formatDeployManifests } from './manifests.js';
 import { stampEdgeProvenance } from './provenance.js';
 import { resolveAnchorLabels, anchorGraphLabels } from './anchor.js';
+import { buildNodeUniverse, universeNodes, resolveFixedUniverse } from './universe.js';
 import { generateExplanation, generateGraph } from './planner.js';
 import { compileMermaid } from './mermaid.js';
 import { compileTable, resolveOutputFormat } from './table.js';
@@ -47,8 +48,40 @@ export async function analyzeRepository(repoRef, options = {}, onProgress = () =
   explanation.deployManifests = sourceContext.deployManifests;
   explanation.envKeys = sourceContext.envKeys;
   explanation.symbolIndex = sourceContext.symbolIndex;
+  // Deterministic node universe from the import graph (default on;
+  // options.fixedUniverse overrides env GITDIAGRAM_SERVE_FIXED_UNIVERSE).
+  const depth = Number(options.universeDepth ?? (process.env.GITDIAGRAM_SERVE_UNIVERSE_DEPTH || 2));
+  const components = buildNodeUniverse(detFacts, depth);
+  const uniNodes = universeNodes(components);
+  explanation.nodeUniverse = uniNodes.map((n) => `- ${n.id} path=${n.path} group=${n.group}`).join('\n');
+  onProgress('universe-built', { components: components.size, nodes: uniNodes.length });
   const graph = await generateGraph(explanation, options);
   onProgress('graph-done', { nodes: graph.nodes.length, edges: graph.edges.length, promptTokens: graph.usage.promptTokens, completionTokens: graph.usage.completionTokens });
+  // Reconcile: keep only LLM nodes, but force in-repo nodes onto the
+  // deterministic universe ids/paths (drop LLM-invented in-repo nodes,
+  // keep external path:null nodes the LLM added).
+  if (resolveFixedUniverse(options.fixedUniverse)) {
+    const keptNodes = [];
+    const seenPaths = new Set();
+    for (const n of graph.nodes || []) {
+      if (n.path == null) { keptNodes.push(n); continue; } // external: keep
+      // Match LLM node to a universe component by path membership.
+      const match = uniNodes.find((u) => u.path === n.path || components.get(u.group)?.includes(n.path));
+      if (match && !seenPaths.has(match.id)) {
+        seenPaths.add(match.id);
+        keptNodes.push({ ...n, id: match.id, path: match.path, group: match.group ?? n.group });
+      }
+    }
+    // Any universe components the LLM didn't mention still get a node.
+    for (const u of uniNodes) {
+      if (!seenPaths.has(u.id)) keptNodes.push({ id: u.id, label: u.path, path: u.path, group: u.group, type: 'library' });
+    }
+    graph.nodes = keptNodes;
+    // Drop edges referencing removed/renamed node ids.
+    const ids = new Set(keptNodes.map((n) => n.id));
+    graph.edges = (graph.edges || []).filter((e) => ids.has(e.from) && ids.has(e.to));
+    onProgress('universe-reconciled', { nodes: graph.nodes.length, edges: graph.edges.length });
+  }
   const detEdges = stampEdgeProvenance(graph, detFacts);
   onProgress('provenance-stamped', { deterministicEdges: detEdges });
   // Archify-style label anchoring (default on; options.anchorLabels overrides
