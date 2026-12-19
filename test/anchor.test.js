@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   extractSymbolFacts,
-  collectSymbolFacts,
   formatSymbolIndex,
 } from '../src/pipeline/deterministic.js';
 import {
@@ -39,13 +38,7 @@ test('extractSymbolFacts dedupes and caps per file', () => {
   assert.equal(new Set(syms).size, syms.length, 'deduped');
 });
 
-test('collectSymbolFacts + formatSymbolIndex round-trip', async () => {
-  const repo = {
-    files: ['src/a.js', 'src/b.js', 'README.md'],
-    // readSourceFile is imported from repo-read; monkeypatch via a fake repo is
-    // not possible, so test formatSymbolIndex directly with a fabricated map.
-  };
-  void repo;
+test('formatSymbolIndex renders block and omission note', () => {
   const facts = { byPath: new Map([['src/a.js', ['alpha', 'beta']], ['src/b.js', ['main']]]), scannedFiles: 3 };
   const out = formatSymbolIndex(facts, 10);
   assert.match(out, /SYMBOL INDEX/);
@@ -82,10 +75,34 @@ test('anchorGraphLabels rewrites pathed nodes, keeps external (path:null) labels
   assert.equal(graph.nodes[0].label, 'Generate Graph');
   assert.equal(graph.nodes[1].label, 'Docling');
   assert.equal(graph.nodes[2].label, 'Hindsight Memory');
-  assert.deepEqual(counts, { anchored: 2, kept: 1 });
+  assert.deepEqual(counts, { anchored: 2, kept: 1, collisions: 0 });
 });
 
-test('resolveAnchorLabels defaults on, env/request overrides', () => {
+test('anchorGraphLabels escalates on collisions: symbol -> basename -> parent/basename', () => {
+  const facts = { byPath: new Map([
+    ['src/a/execute.js', ['execute']],
+    ['src/b/execute.js', ['execute']],
+    ['x/execute.js', []],
+  ]) };
+  const graph = {
+    nodes: [
+      { id: 'a', label: 'Stage A', path: 'src/a/execute.js' },
+      { id: 'b', label: 'Stage B', path: 'src/b/execute.js' },
+      { id: 'x', label: 'Other', path: 'x/execute.js' },
+      { id: 'e', label: 'Execute External', path: null },
+    ],
+    edges: [],
+  };
+  const counts = anchorGraphLabels(graph, facts);
+  const labels = graph.nodes.map((n) => n.label);
+  // All three pathed nodes want "Execute": first keeps it, the rest escalate.
+  // Basename is also "Execute" for all, so they hit the id-suffix last resort.
+  assert.deepEqual(labels.slice(0, 3), ['Execute', 'Execute-b', 'Execute-x']);
+  assert.equal(labels[3], 'Execute External', 'external untouched');
+  assert.equal(counts.collisions, 2);
+});
+
+test('resolveAnchorLabels defaults on, request override wins', () => {
   assert.equal(resolveAnchorLabels(undefined), true);
   assert.equal(resolveAnchorLabels(true), true);
   assert.equal(resolveAnchorLabels(false), false);

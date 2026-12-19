@@ -53,21 +53,45 @@ export function anchorNameForPath(path, symbolFacts) {
 
 /**
  * Rewrite node labels in place to their anchored names.
- * @returns {{anchored: number, kept: number}} counts
+ *
+ * Collision rule: labels must be unique across pathed nodes — several files
+ * can export the same symbol name (e.g. `execute`), and files in different
+ * directories can share a basename. Anchor candidates escalate until unique:
+ * shortest exported symbol -> path basename -> parent-dir/basename.
+ * External nodes (path null) are never part of the collision set and keep
+ * their LLM label.
+ *
+ * @returns {{anchored: number, kept: number, collisions: number}}
  */
 export function anchorGraphLabels(graph, symbolFacts) {
   let anchored = 0;
   let kept = 0;
-  for (const n of graph?.nodes || []) {
-    if (typeof n.label !== 'string') continue;
-    if (!n.path) { kept++; continue; } // external node: no in-repo evidence
-    const anchor = anchorNameForPath(n.path, symbolFacts);
-    if (anchor && anchor !== n.label) {
-      n.label = anchor;
-      anchored++;
-    } else {
-      kept++;
+  let collisions = 0;
+  const nodes = (graph?.nodes || []).filter((n) => typeof n.label === 'string' && n.path);
+  // Candidate lists per node, in escalation order.
+  const candidatesById = new Map();
+  for (const n of nodes) {
+    const symbols = symbolFacts?.byPath?.get(n.path);
+    const cands = [];
+    if (symbols?.length) {
+      const shortest = [...symbols].sort((a, b) => a.length - b.length || a.localeCompare(b))[0];
+      cands.push(titleCase(shortest));
     }
+    cands.push(titleCase(n.path));
+    const parts = n.path.split('/');
+    if (parts.length > 1) cands.push(titleCase(parts[parts.length - 2] + '/' + parts[parts.length - 1]));
+    candidatesById.set(n.id, cands);
   }
-  return { anchored, kept };
+  // Greedy assignment: each node takes its first candidate not already taken.
+  const taken = new Set();
+  for (const n of nodes) {
+    const cands = candidatesById.get(n.id);
+    let anchor = cands.find((c) => !taken.has(c));
+    if (anchor !== cands[0]) collisions++;
+    if (!anchor) anchor = cands[cands.length - 1] + '-' + n.id; // id suffix as last resort
+    taken.add(anchor);
+    if (anchor !== n.label) { n.label = anchor; anchored++; } else { kept++; }
+  }
+  const external = (graph?.nodes || []).filter((n) => typeof n.label === 'string' && !n.path).length;
+  return { anchored, kept: kept + external, collisions };
 }
