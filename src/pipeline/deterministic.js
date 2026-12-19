@@ -15,6 +15,7 @@
 
 import path from 'node:path';
 import { readSourceFile } from './repo-read.js';
+import { extractImports, extractSymbols } from './scanner.js';
 
 const ESM_RE = /\b(?:import|export)\b[^'";]*?\bfrom\s*['"]([^'"]+)['"]/g;
 const SIDE_EFFECT_IMPORT_RE = /\bimport\s*['"]([^'"]+)['"]/g;
@@ -129,13 +130,17 @@ export async function collectDeterministicFacts(repo, opts = {}) {
   const maxFiles = opts.maxFiles ?? 2000;
   const headBytes = opts.headBytes ?? 8192;
   const fileSet = new Set(repo.files);
-  const sourceFiles = repo.files.filter((f) => SOURCE_EXT_RE.test(f)).slice(0, maxFiles);
+  const sourceFiles = repo.files.filter((f) => SOURCE_EXT_RE.test(f) || /\.(go|rs|java|c|h|cpp|hpp|cs|rb|php|swift|kt|scala|sh)$/i.test(f)).slice(0, maxFiles);
   const internal = new Map();
   const external = new Map();
   for (const f of sourceFiles) {
     const content = await readSourceFile(repo, f);
     if (content == null) continue;
-    const facts = extractImportFacts(f, content.slice(0, headBytes), fileSet);
+    const facts = await extractImports(f, content.slice(0, headBytes), fileSet, (fp, spec, set) => {
+      let r = resolveSpecifier(fp, spec, set);
+      if (!r && /\.py$/i.test(fp)) r = resolvePythonModule(fp, spec, set);
+      return r;
+    });
     for (const x of facts.internal) internal.set(`${x.from} -> ${x.to}`, x);
     for (const x of facts.external) external.set(`${x.from} -> ${x.package}`, x);
   }
@@ -253,11 +258,11 @@ export async function collectSymbolFacts(repo, opts = {}) {
   const maxFiles = opts.maxFiles ?? 2000;
   const symbolBytes = opts.symbolBytes ?? 65536;
   const byPath = new Map();
-  const files = repo.files.filter((f) => SOURCE_EXT_RE.test(f)).slice(0, maxFiles);
+  const files = repo.files.filter((f) => SOURCE_EXT_RE.test(f) || /\.(go|rs|java|c|h|cpp|hpp|cs|rb|php|swift|kt|scala|sh)$/i.test(f)).slice(0, maxFiles);
   for (const f of files) {
     const content = await readSourceFile(repo, f);
     if (content == null) continue;
-    const symbols = extractSymbolFacts(f, content.slice(0, symbolBytes));
+    const symbols = await extractSymbols(f, content.slice(0, symbolBytes));
     if (symbols.length) byPath.set(f, symbols);
   }
   const result = { byPath, scannedFiles: files.length, cache: 'miss' };

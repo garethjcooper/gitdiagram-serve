@@ -7,6 +7,7 @@
  */
 
 import { readSourceFile } from './repo-read.js';
+import { extractRoutesForPath } from './scanner.js';
 
 const ROUTE_RE = /\b(?:app|router|server|fastify|express)\.(?:get|post|put|patch|delete|all|route)\(\s*['"`]([^'"`]+)['"`]/g;
 const BARE_ROUTE_RE = /\b(?:get|post|put|patch|delete)\(\s*['"`](\/[a-zA-Z0-9\-_:/.{}]*)['"`]/g;
@@ -81,7 +82,7 @@ export function extractLiteralUrls(content) {
 export async function collectSurfaceFacts(repo, opts = {}) {
   const maxFiles = opts.maxFiles ?? 2000;
   const maxBytes = opts.maxBytes ?? 32_768;
-  const sourceFiles = (repo.files || []).filter((f) => /\.(mjs|cjs|js|ts|tsx|jsx|py)$/i.test(f) && !NON_RUNTIME_FILE_RE.test(f)).slice(0, maxFiles);
+  const sourceFiles = (repo.files || []).filter((f) => /\.(mjs|cjs|js|ts|tsx|jsx|py|go|rs|java|cs|rb|php|swift|kt)$/i.test(f) && !NON_RUNTIME_FILE_RE.test(f)).slice(0, maxFiles);
   const exposed = new Set();
   const consumedCode = [];
   const seenUrls = new Set();
@@ -89,7 +90,7 @@ export async function collectSurfaceFacts(repo, opts = {}) {
     const content = await readSourceFile(repo, f);
     if (content == null) continue;
     const head = content.slice(0, maxBytes);
-    for (const r of extractRoutes(head)) exposed.add(r);
+    for (const r of await extractRoutesForPath(f, head)) exposed.add(r);
     for (const u of extractLiteralUrls(head)) {
       if (seenUrls.has(u)) continue;
       seenUrls.add(u);
