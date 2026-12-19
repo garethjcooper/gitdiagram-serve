@@ -88,8 +88,13 @@ export function extractRoutesWithVars(content) {
   return { routes: [...routes].sort(), routerVars, routesByVar };
 }
 
-/** include_router(routerVar[.router], prefix="/x") — compose mount prefixes per router var. */
-const INCLUDE_RE = /\binclude_router\s*\(\s*([A-Za-z_]\w*)(?:\.router)?\s*(?:,\s*prefix\s*=\s*['"`]([^'"`]+)['"`])?/g;
+/** include_router(routerVar[.router], prefix="/x") — compose mount prefixes per router var.
+ * Accepts `app.include_router(x.router, prefix=...)`, `include_router(router=x, prefix=...)`. */
+const INCLUDE_RE = /\binclude_router\s*\(\s*(?:router\s*=\s*)?([A-Za-z_]\w*)(?:\.router)?\s*(?:,\s*prefix\s*=\s*['"`]([^'"`]+)['"`])?/g;
+
+/** from <mod> import <name> as <alias> / from <mod> import <name> — resolve mount aliases. */
+const PY_FROM_IMPORT_RE = /\bfrom\s+([\w.]+)\s+import\s+([^\n#]+)/g;
+const IMPORT_NAME_RE = /([A-Za-z_]\w*)(?:\s+as\s+([A-Za-z_]\w*))?/g;
 
 /**
  * Compose cross-file route mounts: given the main file's include_router calls
@@ -111,7 +116,7 @@ export function extractMounts(content) {
  * per-file { routerVars, routesByVar } — see collectSurfaceFacts.
  */
 export function composeMountedRoutes(fileRoutes, mounts) {
-  // fileRoutes: Map<varName, {prefix, routes[]}> (routes = RAW fragments for the var);
+  // fileRoutes: Map<varName, {prefix, routes: Set<string>}> (raw fragments per var);
   // mounts: [{varName, mountPrefix}]
   const out = new Set();
   for (const mount of mounts) {
@@ -182,24 +187,63 @@ export async function collectSurfaceFacts(repo, opts = {}) {
   // via many distinct URL paths; one row per host carries one evidence path.
   const consumedByHost = new Map();
   const seenUrls = new Set();
-  const fileRoutes = new Map(); // router var -> { prefix, routes[] } (Python)
+  const fileRoutes = new Map(); // router var -> { prefix, routes: Set<string> } (Python)
   const mounts = []; // [{ varName, mountPrefix }] from include_router calls
+  const mountVarNames = new Set(); // canonical names referenced by include_router (pre-pass)
+  for (const f of sourceFiles) {
+    const content = await readSourceFile(repo, f).catch(() => null);
+    if (content == null) continue;
+    const head = content.slice(0, maxBytes);
+    if (/\.py$/i.test(f)) {
+      const aliases = new Map();
+      for (const m of head.matchAll(PY_FROM_IMPORT_RE)) {
+        for (const nm of m[2].matchAll(IMPORT_NAME_RE)) {
+          if (nm[2]) aliases.set(nm[2], nm[1]);
+        }
+      }
+      for (const m of extractMounts(head)) {
+        mountVarNames.add(aliases.get(m.varName) || m.varName);
+      }
+    }
+  }
   for (const f of sourceFiles) {
     const content = await readSourceFile(repo, f);
     if (content == null) continue;
     const head = content.slice(0, maxBytes);
-    for (const r of await extractRoutesForPath(f, head)) exposed.add(r);
+    // Scan routes on the FULL file content: route decorators often sit past the
+    // head cap in large router modules; the per-file route regexes are cheap.
+    for (const r of await extractRoutesForPath(f, content)) exposed.add(r);
     // Track router var -> {prefix, routes} for cross-file mount composition.
+    // Use the FULL file content here too: APIRouter(...) declarations and
+    // decorators often sit past the head cap in large router modules.
     if (/\.py$/i.test(f)) {
-      const { routesByVar, routerVars } = extractRoutesWithVars(head);
-      for (const [varName, varRoutes] of routesByVar) {
-        fileRoutes.set(varName, { prefix: routerVars.get(varName) || null, routes: [...varRoutes] });
+      const { routesByVar, routerVars } = extractRoutesWithVars(content);
+      // Resolve import aliases in this file so include_router(alias) matches the
+      // var that actually declared the router (from x import banks as b).
+      const aliases = new Map();
+      for (const m of content.matchAll(PY_FROM_IMPORT_RE)) {
+        for (const nm of m[2].matchAll(IMPORT_NAME_RE)) {
+          if (nm[2]) aliases.set(nm[2], nm[1]);
+        }
       }
-      // remember mounts declared in this file (usually the entrypoint)
+      for (const [varName, varRoutes] of routesByVar) {
+        // Only track vars that are actually routers (declared via APIRouter/Blueprint
+        // or mounted via include_router in some file) — otherwise every decorated
+        // function on `app` becomes a "router" and mounts leak onto it.
+        if (!routerVars.has(varName) && !mountVarNames.has(varName) && !mountVarNames.has(aliases.get(varName) || '')) continue;
+        const canon = aliases.get(varName) || varName;
+        if (!fileRoutes.has(canon)) fileRoutes.set(canon, { prefix: null, routes: new Set() });
+        const entry = fileRoutes.get(canon);
+        const p = routerVars.get(varName) || routerVars.get(canon) || null;
+        if (p) entry.prefix = entry.prefix || p;
+        for (const r of varRoutes) entry.routes.add(r);
+      }
+      // remember mounts declared in this file (usually the entrypoint).
+      // A router can be mounted multiple times with different prefixes — keep them all.
       for (const m of extractMounts(head)) {
-        const existing = mounts.find((x) => x.varName === m.varName);
-        if (existing) existing.mountPrefix = m.mountPrefix ?? existing.mountPrefix;
-        else mounts.push(m);
+        const canon = aliases.get(m.varName) || m.varName;
+        const existing = mounts.find((x) => x.varName === canon && x.mountPrefix === m.mountPrefix);
+        if (!existing) mounts.push({ varName: canon, mountPrefix: m.mountPrefix });
       }
     }
     for (const u of extractLiteralUrls(head)) {
