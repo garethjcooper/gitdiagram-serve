@@ -1,12 +1,26 @@
 /**
- * Pipeline orchestrator — ported from gitdiagram src/server/generate/.
+ * Pipeline orchestrator — clean separation of concerns:
+ *
+ *   DETERMINISTIC (pure functions of repo HEAD, no LLM):
+ *     repo-read -> deterministic facts -> symbol facts -> manifests/env
+ *     -> surface facts -> model.composeGraph()   [nodes + edges + labels]
+ *
+ *   LLM (annotation only):
+ *     annotator.generateExplanation()  — free-text prose
+ *     annotator.generateAnnotations()  — per-node/per-edge descriptions,
+ *                                        keyed by id; structural output ignored
+ *
+ *   COMPILE (pure):
+ *     slug -> mermaid/table, with the surface block attached verbatim
  *
  * analyzeRepository(repoRef, options):
  *   1. read repo (git ls-files, HEAD, README)
- *   2. rank + select sampled source files, build SOURCE INDEX
- *   3. LLM pass 1: prose architecture explanation
- *   4. LLM pass 2: structured graph
- *   5. compile output(s) per options.outputFormat: 'table' (default), 'mermaid', or 'both'
+ *   2. rank + select sampled source files, build SOURCE INDEX (for prose only)
+ *   3. deterministic pre-passes: imports, symbols, manifests, env, surface
+ *   4. compose deterministic graph skeleton (model.js)
+ *   5. LLM pass 1: prose explanation
+ *   6. LLM pass 2: annotations on the skeleton
+ *   7. apply annotations, slug, compile outputs
  */
 
 import { resolveRepository } from './repo-read.js';
@@ -14,10 +28,9 @@ import { prepareRepositoryContext } from './repository-context.js';
 import { fetchSourceContext } from './source-context.js';
 import { collectDeterministicFacts, formatDeterministicFacts, collectEnvKeys, formatEnvKeys, collectSymbolFacts, formatSymbolIndex } from './deterministic.js';
 import { scanDeployManifests, formatDeployManifests } from './manifests.js';
-import { stampEdgeProvenance } from './provenance.js';
-import { resolveAnchorLabels, anchorGraphLabels } from './anchor.js';
-import { buildNodeUniverse, universeNodes, resolveFixedUniverse } from './universe.js';
-import { generateExplanation, generateGraph } from './planner.js';
+import { collectSurfaceFacts, formatSurfaceFacts } from './surface.js';
+import { composeGraph, buildExternalNodes } from './model.js';
+import { generateExplanation, generateAnnotations } from './annotator.js';
 import { compileMermaid } from './mermaid.js';
 import { compileTable, resolveOutputFormat } from './table.js';
 import { repoSlug, resolveSlugNodes, applyNodeSlug } from './slug.js';
@@ -27,75 +40,70 @@ export async function analyzeRepository(repoRef, options = {}, onProgress = () =
   onProgress('resolve-repo', { repo: repoRef });
   const repo = await resolveRepository(repoRef);
   onProgress('repo-resolved', { path: repo.path, source: repo.source, head: repo.head, files: repo.files.length });
+
+  // --- Deterministic pre-passes (no LLM) ---
   const context = prepareRepositoryContext(repo, { maxSourceFiles: options.maxSourceFiles, maxSourceChars: options.maxSourceChars, maxFileBytes: options.maxSourceFileBytes });
   onProgress('context-prepared', { sampledFiles: context.selectedPaths?.length ?? context.selected?.length ?? 'n/a', fileTreeChars: context.fileTree.length });
   const sourceContext = await fetchSourceContext(repo, context);
   onProgress('source-fetched', { sourceIndexChars: sourceContext.sourceIndex.length, sourceFilesChars: sourceContext.sourceFiles.length });
+
   const detFacts = await collectDeterministicFacts(repo, { maxFiles: options.maxFactFiles, headBytes: options.maxFactHeadBytes });
   sourceContext.deterministicFacts = formatDeterministicFacts(detFacts);
   onProgress('deterministic-prepass', { internalEdges: detFacts.internal.length, externalPackages: detFacts.external.length, scannedFiles: detFacts.scannedFiles });
+
   const manifestScan = await scanDeployManifests(repo);
   sourceContext.deployManifests = formatDeployManifests(manifestScan);
   const envKeys = await collectEnvKeys(repo);
   sourceContext.envKeys = formatEnvKeys(envKeys);
-  onProgress('surface-prepass', { manifestFiles: manifestScan.files.length, exposedPorts: manifestScan.exposedPorts, envKeys: envKeys.length });
+  const surface = await collectSurfaceFacts(repo, { maxFiles: options.maxFactFiles, maxBytes: 32_768 });
+  sourceContext.surfaceFacts = formatSurfaceFacts(surface, manifestScan.exposedPorts);
+  onProgress('surface-prepass', { manifestFiles: manifestScan.files.length, exposedPorts: manifestScan.exposedPorts, routes: surface.exposed.length, consumedCode: surface.consumedCode.length, envKeys: envKeys.length });
+
   const symbolFacts = await collectSymbolFacts(repo, { maxFiles: options.maxFactFiles, headBytes: options.maxFactHeadBytes });
   sourceContext.symbolIndex = formatSymbolIndex(symbolFacts);
   onProgress('symbol-prepass', { filesWithSymbols: symbolFacts.byPath.size, scannedFiles: symbolFacts.scannedFiles, cache: symbolFacts.cache });
+
+  // --- Deterministic graph skeleton (no LLM) ---
+  const depth = Number(options.universeDepth ?? (process.env.GITDIAGRAM_SERVE_UNIVERSE_DEPTH || 3));
+  const externals = buildExternalNodes(detFacts, envKeys);
+  const { graph, components, uniNodes, anchorCounts } = composeGraph(detFacts, symbolFacts, depth, externals);
+  onProgress('graph-composed', { components: components.size, nodes: graph.nodes.length, edges: graph.edges.length, anchored: anchorCounts?.anchored, collisions: anchorCounts?.collisions });
+  const surfaceBlock = {
+    exposed: surface.exposed.map((e) => ({ ...e, confidence: manifestScan.exposedPorts.length > 0 ? 'confirmed' : e.confidence })),
+    consumed: surface.consumedCode.map((c) => ({ target: c.target, via: c.via })),
+  };
+
+  // --- LLM passes: prose + annotations only ---
   const explanation = await generateExplanation(sourceContext, options);
   onProgress('explanation-done', { words: explanation.text.split(/\s+/).length, promptTokens: explanation.usage.promptTokens, completionTokens: explanation.usage.completionTokens });
-  explanation.deterministicFacts = sourceContext.deterministicFacts;
-  explanation.deployManifests = sourceContext.deployManifests;
-  explanation.envKeys = sourceContext.envKeys;
-  explanation.symbolIndex = sourceContext.symbolIndex;
-  // Deterministic node universe from the import graph (default on;
-  // options.fixedUniverse overrides env GITDIAGRAM_SERVE_FIXED_UNIVERSE).
-  const depth = Number(options.universeDepth ?? (process.env.GITDIAGRAM_SERVE_UNIVERSE_DEPTH || 3));
-  const components = buildNodeUniverse(detFacts, depth);
-  const uniNodes = universeNodes(components);
-  explanation.nodeUniverse = uniNodes.map((n) => `- ${n.id} path=${n.path} group=${n.group}`).join('\n');
-  onProgress('universe-built', { components: components.size, nodes: uniNodes.length });
-  const graph = await generateGraph(explanation, options);
-  onProgress('graph-done', { nodes: graph.nodes.length, edges: graph.edges.length, promptTokens: graph.usage.promptTokens, completionTokens: graph.usage.completionTokens });
-  // Reconcile: keep only LLM nodes, but force in-repo nodes onto the
-  // deterministic universe ids/paths (drop LLM-invented in-repo nodes,
-  // keep external path:null nodes the LLM added).
-  if (resolveFixedUniverse(options.fixedUniverse)) {
-    const keptNodes = [];
-    const seenPaths = new Set();
-    for (const n of graph.nodes || []) {
-      if (n.path == null) { keptNodes.push(n); continue; } // external: keep
-      // Match LLM node to a universe component by path membership.
-      const match = uniNodes.find((u) => u.path === n.path || components.get(u.group)?.includes(n.path));
-      if (match && !seenPaths.has(match.id)) {
-        seenPaths.add(match.id);
-        keptNodes.push({ ...n, id: match.id, path: match.path, group: match.group ?? n.group });
-      }
+
+  const { annotations, usage: annUsage } = await generateAnnotations(
+    { nodes: graph.nodes, edges: graph.edges, surface: surfaceBlock },
+    explanation,
+    options,
+  );
+  onProgress('annotations-done', { nodeAnnotations: Object.keys(annotations.nodes ?? {}).length, edgeAnnotations: Object.keys(annotations.edges ?? {}).length, promptTokens: annUsage.promptTokens, completionTokens: annUsage.completionTokens });
+
+  // Apply annotations — the ONLY merge point where LLM output touches the graph.
+  for (const n of graph.nodes) {
+    const a = annotations.nodes?.[n.id];
+    if (a) {
+      if (a.description) n.description = a.description;
+      // Type from LLM only for nodes the deterministic side left null (externals);
+      // in-repo node types get a path-based heuristic below if no annotation.
+      if (a.type && (n.path == null || n.type == null)) n.type = a.type;
     }
-    // Any universe components the LLM didn't mention still get a node.
-    for (const u of uniNodes) {
-      if (!seenPaths.has(u.id)) keptNodes.push({ id: u.id, label: u.path, path: u.path, group: u.group, type: 'library' });
-    }
-    graph.nodes = keptNodes;
-    // Drop edges referencing removed/renamed node ids.
-    const ids = new Set(keptNodes.map((n) => n.id));
-    graph.edges = (graph.edges || []).filter((e) => ids.has(e.from) && ids.has(e.to));
-    onProgress('universe-reconciled', { nodes: graph.nodes.length, edges: graph.edges.length });
+    if (n.type == null) n.type = heuristicType(n);
   }
-  const detEdges = stampEdgeProvenance(graph, detFacts);
-  onProgress('provenance-stamped', { deterministicEdges: detEdges });
-  // Archify-style label anchoring (default on; options.anchorLabels overrides
-  // env GITDIAGRAM_SERVE_ANCHOR_LABELS): rewrite node labels to symbol/path-
-  // derived names so identities are stable across runs for the same repo.
-  let anchorCounts = null;
-  if (resolveAnchorLabels(options.anchorLabels)) {
-    anchorCounts = anchorGraphLabels(graph, symbolFacts);
-    onProgress('labels-anchored', anchorCounts);
-  }
+  graph.edges.forEach((e, i) => {
+    const a = annotations.edges?.[String(i)];
+    if (a?.label) e.label = a.label;
+  });
+  graph.surface = surfaceBlock;
+  onProgress('annotations-applied', { nodes: graph.nodes.length, edges: graph.edges.length });
+
+  // --- Compile (pure) ---
   const outputFormat = resolveOutputFormat(options.outputFormat);
-  // Slug node labels with the repo name (default on; options.slugNodes overrides
-  // env GITDIAGRAM_SERVE_SLUG_NODES) so downstream entity extraction gets
-  // repo-unique node identities, e.g. "architxt:API Server".
   const slugOn = resolveSlugNodes(options.slugNodes);
   const slug = slugOn ? repoSlug(repo) : null;
   const outGraph = slug ? applyNodeSlug(graph, slug) : graph;
@@ -105,18 +113,29 @@ export async function analyzeRepository(repoRef, options = {}, onProgress = () =
   if (mermaid) onProgress('mermaid-compiled', { lines: mermaid.split('\n').length });
   if (table) onProgress('table-compiled', { lines: table.split('\n').length });
   onProgress('outputs-compiled', { outputFormat, totalMs: Date.now() - t0 });
+
   return {
     repo: { path: repo.path, head: repo.head, branch: repo.branch, commitDate: repo.commitDate ?? null, authors: repo.authors ?? [], source: repo.source, remoteUri: repo.remoteUri ?? null },
     explanation,
-    // The graph itself is internal only (outputs are compiled from it); the
-    // response carries just the counts so callers can log/report size.
     graphStats: { nodes: graph.nodes.length, edges: graph.edges.length, deterministicEdges: graph.edges.filter((e) => e.source === 'deterministic').length },
-    surface: graph.surface ?? null,
+    surface: graph.surface,
     outputFormat,
     nodeSlug: slug,
     anchoredLabels: anchorCounts,
     mermaid,
     table,
-    usage: { ...explanation.usage, ...graph.usage },
+    usage: { ...explanation.usage, ...annUsage },
   };
+}
+
+/** Path-based type heuristic so even with zero LLM annotations the type column is stable. */
+function heuristicType(node) {
+  const p = node.path || '';
+  if (p.startsWith('ui/') || /\.(tsx|jsx)$/.test(p) || /(^|\/)(app|pages|components|views)\//.test(p)) return 'ui';
+  if (/\.(test|spec)\.[a-z]+$/i.test(p) || /(^|\/)(test|tests|__tests__|spec)\//.test(p)) return 'test';
+  if (/(^|\/)(db|database|migrations?|models?)\//.test(p) || /\.(sql)$/i.test(p)) return 'database';
+  if (/(^|\/)(scripts?|bin|cli)\//.test(p) || /daemon|worker|job|queue/.test(p)) return 'worker';
+  if (/(docker-compose|Dockerfile|\.ya?ml|\.toml|\.json)$/i.test(p) || /(^|\/)(config|settings)\//.test(p)) return 'config';
+  if (/(^|\/)(routes?|controllers?|handlers?|api)\//.test(p)) return 'server';
+  return 'library';
 }

@@ -36,6 +36,23 @@ docker run -p 5002:5002 \
   gitdiagram-serve
 ```
 
+## Architecture: deterministic core + LLM annotation
+
+gds is split into two layers with a hard boundary:
+
+**Deterministic core (pure functions of repo HEAD — no LLM, byte-identical across runs):**
+- `deterministic.js` — regex import/env/symbol scans
+- `universe.js` — node universe from the import graph (union-find + dir grouping)
+- `model.js` — composes the full graph skeleton: in-repo nodes + derived external nodes + component-level edges + anchored labels
+- `surface.js` — external surface (routes via regex, consumed services via literal URLs/env keys) straight from source + manifests
+- `slug.js`, `mermaid.js`, `table.js` — output compilation
+
+**LLM layer (annotation only — `annotator.js`):**
+- Pass 1: free-text architecture explanation (prose)
+- Pass 2: per-node descriptions / per-edge labels, keyed by node id / edge index. Any structural output (nodes, edges, surface) the model emits is discarded.
+
+The graph's **node set, edge set, external nodes, labels, and surface block are never LLM-decided** — the model annotates a fixed skeleton. Per-HEAD determinism therefore covers the entire structure, not just node identity.
+
 ## API
 
 ### `GET /health` (alias: `/healthz`)
