@@ -20,10 +20,13 @@ const ESM_RE = /\b(?:import|export)\b[^'";]*?\bfrom\s*['"]([^'"]+)['"]/g;
 const SIDE_EFFECT_IMPORT_RE = /\bimport\s*['"]([^'"]+)['"]/g;
 const CJS_REQUIRE_RE = /\brequire\(\s*['"]([^'"]+)['"]\s*\)/g;
 const DYNAMIC_IMPORT_RE = /\bimport\(\s*['"]([^'"]+)['"]\s*\)/g;
+// Python: import x.y / from x.y import z / from . import z
+const PY_IMPORT_RE = /^\s*import\s+([A-Za-z_][\w.]*(?:\s*,\s*[A-Za-z_][\w.]*)*)/gm;
+const PY_FROM_RE = /^\s*from\s+([.\w]+)\s+import\s+/gm;
 
-const SOURCE_EXT_RE = /\.(mjs|cjs|js|ts|tsx|jsx)$/i;
-const RESOLVE_EXTS = ['', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.json'];
-const RESOLVE_INDEX = ['index.js', 'index.mjs', 'index.cjs', 'index.ts', 'index.tsx', 'index.jsx'];
+const SOURCE_EXT_RE = /\.(mjs|cjs|js|ts|tsx|jsx|py)$/i;
+const RESOLVE_EXTS = ['', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.json', '.py'];
+const RESOLVE_INDEX = ['index.js', 'index.mjs', 'index.cjs', 'index.ts', 'index.tsx', 'index.jsx', '__init__.py'];
 
 /** Bare specifier → package name ('@scope/name' or 'name'). */
 export function packageNameOf(spec) {
@@ -39,6 +42,30 @@ export function resolveSpecifier(fromPath, spec, fileSet) {
   for (const idx of RESOLVE_INDEX) {
     const p = path.posix.join(base, idx);
     if (fileSet.has(p)) return p;
+  }
+  return null;
+}
+
+/** Resolve a Python module path (dots -> slashes) against the repo file set; null if external. */
+export function resolvePythonModule(fromPath, mod, fileSet) {
+  // Relative: from . import x / from ..pkg import y  -> leading dots count levels up
+  let rel = mod;
+  let dots = 0;
+  while (rel.startsWith('.')) { dots++; rel = rel.slice(1); }
+  let baseDir = path.posix.dirname(fromPath);
+  for (let i = 1; i < dots; i++) baseDir = path.posix.dirname(baseDir);
+  const parts = rel ? rel.split('.') : [];
+  // Absolute import: resolve from repo root. Relative: from the file's package dir.
+  const candidates = [];
+  if (dots > 0) {
+    candidates.push(parts.length ? path.posix.join(baseDir, ...parts) : baseDir);
+  } else {
+    candidates.push(path.posix.join(...parts)); // repo-root absolute
+  }
+  for (const base of candidates) {
+    for (const ext of ['.py', '/__init__.py']) {
+      if (fileSet.has(base + ext)) return base + ext;
+    }
   }
   return null;
 }
@@ -64,8 +91,23 @@ export function extractImportFacts(fromPath, content, fileSet) {
       if (!specs.has(m[1])) specs.set(m[1], kindOf(m));
     }
   }
+  // Python imports (only in .py files)
+  if (/\.py$/i.test(fromPath)) {
+    for (const re of [PY_IMPORT_RE, PY_FROM_RE]) {
+      re.lastIndex = 0;
+      let m;
+      while ((m = re.exec(content))) {
+        // PY_IMPORT_RE may capture a comma list — split it
+        for (const spec of m[1].split(',')) {
+          const s = spec.trim();
+          if (s && !specs.has(s)) specs.set(s, 'py-import');
+        }
+      }
+    }
+  }
   for (const [spec, kind] of specs) {
-    const resolved = resolveSpecifier(fromPath, spec, fileSet);
+    let resolved = resolveSpecifier(fromPath, spec, fileSet);
+    if (!resolved && /\.py$/i.test(fromPath)) resolved = resolvePythonModule(fromPath, spec, fileSet);
     if (resolved && resolved !== fromPath) {
       const key = `${fromPath} -> ${resolved}`;
       if (!internal.has(key)) internal.set(key, { from: fromPath, to: resolved, kind });
@@ -137,6 +179,11 @@ const EXPORT_DECL_RE = /\bexport\s+(?:default\s+)?(?:async\s+)?(?:function\s*\*?
 const EXPORT_LIST_RE = /\bexport\s*\{([^}]*)\}(?:\s*from\s*['"][^'"]+['"])?/g;
 const CJS_NAMED_RE = /\bexports\.([A-Za-z_$][\w$]*)\s*=/g;
 const CJS_ASSIGN_RE = /\bmodule\.exports\s*=\s*([A-Za-z_$][\w$]*)\s*(?:;|$)/gm;
+// Python: def foo(...) / class Bar / async def baz
+const PY_DEF_RE = /^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/gm;
+const PY_CLASS_RE = /^\s*class\s+([A-Za-z_]\w*)/gm;
+// Python top-level assignments (module-level constants/vars act as exports)
+const PY_ASSIGN_RE = /^([A-Z][A-Z0-9_]{2,})\s*[:=]/gm;
 
 const MAX_SYMBOLS_PER_FILE = 12;
 
@@ -159,6 +206,13 @@ export function extractSymbolFacts(fromPath, content) {
   while ((m = CJS_NAMED_RE.exec(content))) add(m[1]);
   CJS_ASSIGN_RE.lastIndex = 0;
   while ((m = CJS_ASSIGN_RE.exec(content))) add(m[1]);
+  // Python defs/classes/constants (only in .py files)
+  if (/\.py$/i.test(fromPath)) {
+    for (const re of [PY_DEF_RE, PY_CLASS_RE, PY_ASSIGN_RE]) {
+      re.lastIndex = 0;
+      while ((m = re.exec(content))) add(m[1]);
+    }
+  }
   return [...names];
 }
 

@@ -10,6 +10,8 @@ import { readSourceFile } from './repo-read.js';
 
 const ROUTE_RE = /\b(?:app|router|server|fastify|express)\.(?:get|post|put|patch|delete|all|route)\(\s*['"`]([^'"`]+)['"`]/g;
 const BARE_ROUTE_RE = /\b(?:get|post|put|patch|delete)\(\s*['"`](\/[a-zA-Z0-9\-_:/.{}]*)['"`]/g;
+// Python FastAPI/Flask decorators: @app.get("/x") / @router.post("/y")
+const PY_ROUTE_RE = /@(?:app|router|api|bp)\.(?:get|post|put|patch|delete|websocket)\(\s*['"`]([^'"`]+)['"`]/g;
 const URL_RE = /\bhttps?:\/\/[a-zA-Z0-9.\-]+(?::\d+)?(?:\/[a-zA-Z0-9\-_./]*)?/g;
 
 /** Test/doc/config files never define a real runtime consumed service. */
@@ -21,7 +23,7 @@ const NON_RUNTIME_FILE_RE = /(^|\/)(test|tests|__tests__|spec|e2e|fixtures?|mock
 /** Extract HTTP route registrations from one file's content. */
 export function extractRoutes(content) {
   const routes = new Set();
-  for (const re of [ROUTE_RE, BARE_ROUTE_RE]) {
+  for (const re of [ROUTE_RE, BARE_ROUTE_RE, PY_ROUTE_RE]) {
     for (const m of content.matchAll(re)) {
       const r = m[1];
       if (r.startsWith('/')) routes.add(r);
@@ -79,7 +81,7 @@ export function extractLiteralUrls(content) {
 export async function collectSurfaceFacts(repo, opts = {}) {
   const maxFiles = opts.maxFiles ?? 2000;
   const maxBytes = opts.maxBytes ?? 32_768;
-  const sourceFiles = (repo.files || []).filter((f) => /\.(mjs|cjs|js|ts|tsx|jsx)$/i.test(f) && !NON_RUNTIME_FILE_RE.test(f)).slice(0, maxFiles);
+  const sourceFiles = (repo.files || []).filter((f) => /\.(mjs|cjs|js|ts|tsx|jsx|py)$/i.test(f) && !NON_RUNTIME_FILE_RE.test(f)).slice(0, maxFiles);
   const exposed = new Set();
   const consumedCode = [];
   const seenUrls = new Set();

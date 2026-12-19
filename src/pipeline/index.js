@@ -132,6 +132,8 @@ export async function analyzeRepository(repoRef, options = {}, onProgress = () =
 function heuristicType(node) {
   const p = node.path || '';
   if (p.startsWith('ui/') || /\.(tsx|jsx)$/.test(p) || /(^|\/)(app|pages|components|views)\//.test(p)) return 'ui';
+  if (p.endsWith('.py') && /(^|\/)(main|app|worker|cli|server)\.py$/.test(p)) return 'server';
+  if (/\.py$/i.test(p) && /db|database|migrations|models|storage/.test(p)) return 'database';
   if (/\.(test|spec)\.[a-z]+$/i.test(p) || /(^|\/)(test|tests|__tests__|spec)\//.test(p)) return 'test';
   if (/(^|\/)(db|database|migrations?|models?)\//.test(p) || /\.(sql)$/i.test(p)) return 'database';
   if (/(^|\/)(scripts?|bin|cli)\//.test(p) || /daemon|worker|job|queue/.test(p)) return 'worker';

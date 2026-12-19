@@ -14,7 +14,17 @@ import { buildNodeUniverse, universeNodes, dirKey } from './universe.js';
 import { anchorGraphLabels } from './anchor.js';
 
 /** Test/spec files are excluded upstream by universe.js; keep the same guard for edges. */
-const NON_PRODUCT = /(^|\/)(test|tests|__tests__|spec|e2e|fixtures?|mocks?)(\/|$)|\.(test|spec|mock)\.[a-z]+$/i;
+const NON_PRODUCT = new RegExp(
+  [
+    '(?:^|\\/)(?:test|tests|__tests__|spec|e2e|fixtures?|mocks?)(?:\\/|$)',
+    '\\.(?:test|spec|mock)\\.[a-z]+$',
+    '(?:^|\\/)conftest\\.py$',
+    '(?:^|\\/)test_[^/]*\\.py$',
+    '(?:^|\\/)tests?\\/',
+    '(?:^|\\/)testing\\/',
+  ].join('|'),
+  'i',
+);
 
 /** Candidate external node labels that carry no information — never emit. */
 const GENERIC_EXTERNAL = /^(backend|frontend|api|server|service|services|integrations?|external|app|application|system|systems|lib|library|utils?|helpers?|common|shared|core|index|config|types?|constants?)$/i;

@@ -21,7 +21,18 @@ export function resolveFixedUniverse(requested) {
 }
 
 // Test/spec/mock files are not product components — excluded from the universe.
-const NON_PRODUCT = /(^|\/)(test|tests|__tests__|spec|e2e|fixtures?|mocks?)(\/|$)|\.(test|spec|mock)\.[a-z]+$/i;
+const NON_PRODUCT = new RegExp(
+  [
+    '(?:^|\\/)(?:test|tests|__tests__|spec|e2e|fixtures?|mocks?)(?:\\/|$)',
+    '\\.(?:test|spec|mock)\\.[a-z]+$',
+    '(?:^|\\/)conftest\\.py$',
+    '(?:^|\\/)test_[^/]*\\.py$',
+    '(?:^|\\/)tests?\\/',
+    '(?:^|\\/)testing\\/',
+  ].join('|'),
+  'i',
+);
+
 
 /** Directory key for a path at the given depth: src/pipeline/planner.js @2 = "src/pipeline"; index.js = "(root)". */
 export function dirKey(p, depth = 3) {
