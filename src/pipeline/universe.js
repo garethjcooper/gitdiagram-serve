@@ -4,7 +4,8 @@
  *
  * Nodes = connected components of the <deterministic_imports> internal edge
  * set, keyed by directory prefix at a configurable depth (default: first two path
- * segments, i.e. the package/subsystem boundary). This makes the node SET
+ * segments, i.e. the package/subsystem boundary), plus every other product
+ * source file as a singleton member. This makes the node SET
  * a pure function of the repo tree at HEAD; the LLM only labels, types and
  * groups these components and may add external (path:null) nodes.
  *
@@ -41,12 +42,19 @@ export function dirKey(p, depth = 2) {
   return dirParts.slice(0, depth).join('/');
 }
 
+/** Product source files count as universe members even with zero imports. */
+const SOURCE_FILE_RE = /\.(mjs|cjs|js|ts|tsx|jsx|py|go|rs|java|c|h|cpp|hpp|cs|rb|php|swift|kt|scala|sh)$/i;
+
 /**
  * Union-find over internal import edges, then group each component's files by
  * directory at `depth`. Components spanning multiple directories split into
  * one node per directory (a 200-file flat component becomes src/, src/pipeline/,
  * test/ — never one giant node). Layout-agnostic: the key is the file's own
  * directory truncated to depth.
+ *
+ * Every non-product source file in `allFiles` becomes a member even if it has
+ * no internal imports (standalone entrypoints, config scripts) — an app needs
+ * its entrypoint even if nothing in the scanned set imports it.
  *
  * grouping='community' instead runs deterministic label-propagation community
  * detection over the import graph and keys nodes by community (labelled with
@@ -56,13 +64,14 @@ export function dirKey(p, depth = 2) {
  * @param {{internal: Array<{from: string, to: string}>}} detFacts
  * @param {number} depth directory depth for node granularity
  * @param {'dir'|'community'} grouping
+ * @param {string[]} allFiles full repo file list (seeds isolated components)
  * @returns {Map<string, string[]>} group key -> member file paths
  */
-export function buildNodeUniverse(detFacts, depth = 2, grouping = 'dir') {
+export function buildNodeUniverse(detFacts, depth = 2, grouping = 'dir', allFiles = []) {
   const edges = (detFacts?.internal || []).filter(
     (e) => e.from !== e.to && !NON_PRODUCT.test(e.from) && !NON_PRODUCT.test(e.to),
   );
-  if (grouping === 'community') return communityGroups(edges, depth);
+  if (grouping === 'community') return communityGroups(edges, depth, allFiles);
 
   const parent = new Map();
   const find = (x) => {
@@ -84,13 +93,24 @@ export function buildNodeUniverse(detFacts, depth = 2, grouping = 'dir') {
     membersByRoot.get(r).push(f);
   }
   const byKey = new Map();
+  const covered = new Set();
   for (const files of membersByRoot.values()) {
     // Split the component into one node per directory at `depth`.
     for (const f of files) {
       const key = dirKey(f, depth);
       if (!byKey.has(key)) byKey.set(key, []);
       byKey.get(key).push(f);
+      covered.add(f);
     }
+  }
+  // Seed isolated product source files (no internal imports in either
+  // direction) as singleton members of their own directory group.
+  for (const f of allFiles) {
+    if (covered.has(f) || NON_PRODUCT.test(f) || !SOURCE_FILE_RE.test(f)) continue;
+    const key = dirKey(f, depth);
+    if (!byKey.has(key)) byKey.set(key, []);
+    byKey.get(key).push(f);
+    covered.add(f);
   }
   for (const [k, files] of byKey) byKey.set(k, [...new Set(files)]);
   return byKey;
@@ -105,7 +125,7 @@ export function buildNodeUniverse(detFacts, depth = 2, grouping = 'dir') {
  */
 const COMMUNITY_MAX_ROUNDS = 20;
 
-function communityGroups(edges, depth) {
+function communityGroups(edges, depth, allFiles = []) {
   const adj = new Map(); // file -> Set<file>
   const files = new Set();
   for (const e of edges) {
@@ -114,6 +134,12 @@ function communityGroups(edges, depth) {
     if (!adj.has(e.to)) adj.set(e.to, new Set());
     adj.get(e.from).add(e.to);
     adj.get(e.to).add(e.from);
+  }
+  // Isolated product source files join the graph as singletons so they get a node.
+  for (const f of allFiles) {
+    if (NON_PRODUCT.test(f) || !SOURCE_FILE_RE.test(f)) continue;
+    files.add(f);
+    if (!adj.has(f)) adj.set(f, new Set());
   }
   const sorted = [...files].sort();
   let comm = new Map(sorted.map((f, i) => [f, i])); // initial: own community, ids in sorted order

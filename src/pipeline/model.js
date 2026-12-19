@@ -12,6 +12,7 @@
 
 import { buildNodeUniverse, universeNodes, dirKey } from './universe.js';
 import { anchorGraphLabels } from './anchor.js';
+import { auditConnectivity } from './connectivity.js';
 
 /** Test/spec files are excluded upstream by universe.js; keep the same guard for edges. */
 const NON_PRODUCT = new RegExp(
@@ -123,8 +124,8 @@ export function edgeTypeForKind(kind) {
  * external packages + consumed literal URLs + env keys (see surface.js).
  * @returns {{components: Map, nodes: Array<{id,path,group}>}}
  */
-export function buildNodes(detFacts, depth, grouping = 'dir') {
-  const components = buildNodeUniverse(detFacts, depth, grouping);
+export function buildNodes(detFacts, depth, grouping = 'dir', allFiles = []) {
+  const components = buildNodeUniverse(detFacts, depth, grouping, allFiles);
   const nodes = universeNodes(components);
   return { components, nodes };
 }
@@ -214,29 +215,47 @@ export function buildExternalNodes(detFacts, envKeys = [], internalModules = nul
   // pydantic-settings keys (double underscores) are internal config, not services.
   const ENV_SVC_KEY_RE = /^(?!.*__)[A-Z][A-Z0-9_]*(?:_(?:URL|URI|HOST|ENDPOINT|BASE_URL))$/; // no '__' (pydantic nested settings are internal config)
   for (const k of envKeys) {
-    if (!ENV_SVC_KEY_RE.test(k)) continue;
-    const prefix = k.replace(/_(?:URL|URI|HOST|ENDPOINT|BASE_URL)$/, '');
-    const words = prefix.split('_').filter(Boolean);
-    // Drop endpoint-ish stems (last 1-2 words) so TOKEN_URL/MESSAGES_URL etc. collapse.
-    while (words.length > 1 && ENV_ENDPOINT_STEMS.has(words[words.length - 1].toLowerCase())) words.pop();
-    while (words.length > 2 && ENV_ENDPOINT_STEMS.has(words[words.length - 2].toLowerCase())) words.pop();
-    if (!words.length) continue;
-    const label = words
-      .map((w) => (w.length <= 3 && /^[A-Z]+$/.test(w) ? w.toUpperCase() : w[0] + w.slice(1).toLowerCase()))
-      .join(' ');
-    if (label && !GENERIC_EXTERNAL.test(label) && !labels.has(label)) {
-      labels.set(label, { label, kind: 'external service' });
-    }
+    const label = envServiceLabel(k, ENV_SVC_KEY_RE);
+    if (label) labels.set(label, { label, kind: 'external service' });
   }
   return [...labels.values()].map((x, i) => ({ id: `x${i}`, label: x.label, path: null, type: 'external service' }));
 }
 
 /**
+ * Collapse an env key to its base service label (HINDSIGHT_API_URL ->
+ * "Hindsight Api"), or null when the key is not a service coordinate.
+ * Shared by buildExternalNodes (node creation) and the envRef edges that
+ * attach those nodes to the components referencing them.
+ */
+export function envServiceLabel(k, ENV_SVC_KEY_RE = /^(?!.*__)[A-Z][A-Z0-9_]*(?:_(?:URL|URI|HOST|ENDPOINT|BASE_URL))$/i) {
+  if (!ENV_SVC_KEY_RE.test(k)) return null;
+  const prefix = k.replace(/_(?:URL|URI|HOST|ENDPOINT|BASE_URL)$/, '');
+  const words = prefix.split('_').filter(Boolean);
+  // Drop endpoint-ish stems (last 1-2 words) so TOKEN_URL/MESSAGES_URL etc. collapse.
+  while (words.length > 1 && ENV_ENDPOINT_STEMS.has(words[words.length - 1].toLowerCase())) words.pop();
+  while (words.length > 2 && ENV_ENDPOINT_STEMS.has(words[words.length - 2].toLowerCase())) words.pop();
+  if (!words.length) return null;
+  const label = words
+    .map((w) => (w.length <= 3 && /^[A-Z]+$/.test(w) ? w.toUpperCase() : w[0] + w.slice(1).toLowerCase()))
+    .join(' ');
+  if (!label || GENERIC_EXTERNAL.test(label)) return null;
+  return label;
+}
+
+/**
  * Compose the full deterministic graph skeleton: universe nodes + external
  * nodes + component edges. Labels are anchored from symbol facts.
+ *
+ * Extra deterministic edge sources beyond import graph + call sites:
+ *  - consumedHosts: [{target, evidencePath}] from the surface literal-URL scan
+ *  - envRefs: [{key, from}] per-file env-key references — attaches env-derived
+ *    external nodes to the components whose files reference them
+ *  - allFiles: repo file list (seeds isolated components in the universe)
+ *  - connectivity: {fileContentOf} SYNC full-content reader for the degree-0 audit
  */
-export function composeGraph(detFacts, symbolFacts, depth, externals = [], grouping = 'dir', callSites = [], internalModules = null) {
-  const { components, nodes: uniNodes } = buildNodes(detFacts, depth, grouping);
+export function composeGraph(detFacts, symbolFacts, depth, externals = [], grouping = 'dir', callSites = [], internalModules = null, opts = {}) {
+  const { consumedHosts = [], envRefs = [], connectivity = null, allFiles = [] } = opts;
+  const { components, nodes: uniNodes } = buildNodes(detFacts, depth, grouping, allFiles);
   const nodes = uniNodes.map((n) => ({ id: n.id, label: n.path, path: n.path, group: n.group, type: null }));
   nodes.push(...externals);
   const edges = buildEdges(detFacts, components, uniNodes);
@@ -303,8 +322,36 @@ export function composeGraph(detFacts, symbolFacts, depth, externals = [], group
     seenCall.add(key);
     edges.push({ from, to, type: c.type, label: c.label, detLabel: c.label, evidencePath: c.from, source: 'deterministic' });
   }
+  // Literal-URL consumed hosts from the surface scan: component -> host node.
+  for (const h of consumedHosts) {
+    const gid = groupOf.get(h.evidencePath);
+    const from = gid ? nodeIdOfGroup.get(gid) : null;
+    if (!from) continue;
+    const to = ensureHostNode(h.target);
+    const key = `${from}->${to}|consumed`;
+    if (seenCall.has(key)) continue;
+    seenCall.add(key);
+    edges.push({ from, to, type: 'calls', label: 'uses', detLabel: `uses ${h.target}`, evidencePath: h.evidencePath, source: 'deterministic' });
+  }
+  // Env-key references: component -> env-derived external node.
+  for (const r of envRefs) {
+    const label = envServiceLabel(r.key);
+    if (!label) continue;
+    const xid = extByLabel.get(label);
+    if (!xid) continue;
+    const gid = groupOf.get(r.from);
+    const from = gid ? nodeIdOfGroup.get(gid) : null;
+    if (!from) continue;
+    const key = `${from}->${xid}|env`;
+    if (seenCall.has(key)) continue;
+    seenCall.add(key);
+    edges.push({ from, to: xid, type: 'calls', label: 'uses', detLabel: `uses ${label} (${r.key})`, evidencePath: r.from, source: 'deterministic' });
+  }
   edges.sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
   const graph = { nodes, edges };
   const anchorCounts = anchorGraphLabels(graph, symbolFacts);
-  return { graph, components, uniNodes, anchorCounts };
+  // Degree-0 connectivity audit: every node should have at least one edge.
+  // Nodes with none get a full-file fallback scan; findings become edges.
+  const audit = auditConnectivity(graph, components, { fileContentOf: connectivity?.fileContentOf, envLabelOf: envServiceLabel });
+  return { graph, components, uniNodes, anchorCounts, audit };
 }

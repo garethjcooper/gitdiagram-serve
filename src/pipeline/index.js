@@ -23,10 +23,21 @@
  *   7. apply annotations, slug, compile outputs
  */
 
-import { resolveRepository } from './repo-read.js';
+import { resolveRepository, readSourceFile } from './repo-read.js';
+import fs from 'node:fs';
+import path from 'node:path';
+
+/** Sync single-file read for the connectivity audit cache (pipeline-local). */
+function readSourceFileSync(repo, filePath) {
+  try {
+    return fs.readFileSync(path.join(repo.path, filePath), 'utf8');
+  } catch {
+    return null;
+  }
+}
 import { prepareRepositoryContext } from './repository-context.js';
 import { fetchSourceContext } from './source-context.js';
-import { collectDeterministicFacts, formatDeterministicFacts, collectEnvKeys, formatEnvKeys, collectSymbolFacts, formatSymbolIndex } from './deterministic.js';
+import { collectDeterministicFacts, formatDeterministicFacts, collectEnvKeys, collectEnvKeyRefs, formatEnvKeys, collectSymbolFacts, formatSymbolIndex } from './deterministic.js';
 import { scanDeployManifests, formatDeployManifests } from './manifests.js';
 import { collectSurfaceFacts, formatSurfaceFacts } from './surface.js';
 import { collectCallSiteFacts } from './callsites.js';
@@ -55,7 +66,8 @@ export async function analyzeRepository(repoRef, options = {}, onProgress = () =
 
   const manifestScan = await scanDeployManifests(repo);
   sourceContext.deployManifests = formatDeployManifests(manifestScan);
-  const envKeys = await collectEnvKeys(repo);
+  const envKeyRefs = await collectEnvKeyRefs(repo);
+  const envKeys = [...new Set(envKeyRefs.map((r) => r.key))].sort();
   sourceContext.envKeys = formatEnvKeys(envKeys);
   const surface = await collectSurfaceFacts(repo, { maxFiles: options.maxFactFiles, maxBytes: 32_768 });
   sourceContext.surfaceFacts = formatSurfaceFacts(surface, manifestScan.exposedPorts);
@@ -74,8 +86,26 @@ export async function analyzeRepository(repoRef, options = {}, onProgress = () =
     ? 'community' : 'dir';
   const internalModules = deriveInternalModules(repo.files);
   const externals = buildExternalNodes(detFacts, envKeys, internalModules);
-  const { graph, components, uniNodes, anchorCounts } = composeGraph(detFacts, symbolFacts, depth, externals, grouping, callSites, internalModules);
-  onProgress('graph-composed', { components: components.size, grouping, nodes: graph.nodes.length, edges: graph.edges.length, anchored: anchorCounts?.anchored, collisions: anchorCounts?.collisions });
+  // Full-content lookup for the degree-0 connectivity audit: the main
+  // pre-passes read only a head cap; the audit re-reads isolated nodes'
+  // files at full length. Cached per path so each file is read once more.
+  const fullContentCache = new Map();
+  const fileContentOf = (p) => {
+    if (!fullContentCache.has(p)) {
+      fullContentCache.set(p, readSourceFileSync(repo, p));
+    }
+    return fullContentCache.get(p);
+  };
+  const { graph, components, uniNodes, anchorCounts, audit } = composeGraph(
+    detFacts, symbolFacts, depth, externals, grouping, callSites, internalModules,
+    {
+      allFiles: repo.files,
+      consumedHosts: surface.consumedCode.map((c) => ({ target: c.target, evidencePath: c.evidencePath })),
+      envRefs: envKeyRefs,
+      connectivity: { fileContentOf },
+    },
+  );
+  onProgress('graph-composed', { components: components.size, grouping, nodes: graph.nodes.length, edges: graph.edges.length, anchored: anchorCounts?.anchored, collisions: anchorCounts?.collisions, connectivityAudit: audit });
   const surfaceBlock = {
     exposed: surface.exposed.map((e) => ({ ...e, confidence: manifestScan.exposedPorts.length > 0 ? 'confirmed' : e.confidence })),
     consumed: surface.consumedCode.map((c) => ({ target: c.target, via: c.via })),

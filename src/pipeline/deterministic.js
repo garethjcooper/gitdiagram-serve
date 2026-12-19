@@ -335,15 +335,29 @@ export function extractEnvKeys(content) {
 }
 
 export async function collectEnvKeys(repo, opts = {}) {
+  const refs = await collectEnvKeyRefs(repo, opts);
+  return [...new Set(refs.map((r) => r.key))].sort();
+}
+
+/**
+ * Per-file env-key references: which files mention which service-coordinate
+ * env keys. Used to attach env-derived external nodes to the components that
+ * reference them (component -> external edges), not just list the keys.
+ * @returns {Promise<Array<{key: string, from: string}>>}
+ */
+export async function collectEnvKeyRefs(repo, opts = {}) {
   const maxFiles = opts.maxFiles ?? 500;
   const headBytes = opts.headBytes ?? 8192;
-  const set = new Set();
+  const refs = new Map();
   for (const f of repo.files.filter((f) => SOURCE_EXT_RE.test(f) || /\.(env|toml|ini|yaml|yml|json)$/i.test(f)).slice(0, maxFiles)) {
     const content = await readSourceFile(repo, f);
     if (content == null) continue;
-    for (const k of extractEnvKeys(content.slice(0, headBytes))) set.add(k);
+    for (const k of extractEnvKeys(content.slice(0, headBytes))) {
+      const key = `${k}|${f}`;
+      if (!refs.has(key)) refs.set(key, { key: k, from: f });
+    }
   }
-  return [...set].sort();
+  return [...refs.values()].sort((a, b) => a.key.localeCompare(b.key) || a.from.localeCompare(b.from));
 }
 
 export function formatEnvKeys(keys) {
