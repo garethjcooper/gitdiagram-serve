@@ -81,7 +81,7 @@ test('report: external section reflects filtered list', () => {
     { from: 'a.py', package: 'openai', kind: 'py-import' },
   ] };
   const externals = buildExternalNodes(facts, ['HINDSIGHT_API_TOKEN_URL'], mods);
-  const { graph } = composeGraph({ internal: [], external: facts.external }, { byPath: new Map() }, 2, externals, 'dir', [], mods);
+  const { graph } = composeGraph({ internal: [], external: facts.external }, { byPath: new Map() }, externals, [], mods, { allFiles: ['a.py'] });
   const md = compileStructuredReport(graph);
   assert.match(md, /\*\*Openai\*\* /);
   assert.ok(!md.includes('Hindsight Api'), 'token-url env key collapsed away');

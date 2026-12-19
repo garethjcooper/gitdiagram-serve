@@ -121,15 +121,23 @@ export function edgeTypeForKind(kind) {
 }
 
 /**
- * Build the deterministic node list from scan facts.
- * In-repo nodes come from the universe; external nodes are derived from
- * external packages + consumed literal URLs + env keys (see surface.js).
- * @returns {{components: Map, nodes: Array<{id,path,group}>}}
+ * Build the deterministic node list from scan facts via the hierarchy slice.
+ * @returns {{components: Map, nodes: Array<{id,path,group}>, levelIndex, levelCount, totalLevels}}
  */
-export function buildNodes(detFacts, depth, grouping = 'dir', allFiles = []) {
-  const components = buildNodeUniverse(detFacts, depth, grouping, allFiles);
-  const nodes = universeNodes(components, detFacts?.internal || []);
-  return { components, nodes };
+export function buildNodes(detFacts, allFiles = [], opts = {}) {
+  const { components, levelIndex, levelCount, totalLevels } = buildNodeUniverse(detFacts, allFiles, opts);
+  // Tooling fold: groups whose members are all non-code (shell scripts, CI
+  // workflows) are not components of interest — collapse into one block.
+  const TOOLING_RE = /\.(sh|bash|zsh|ps1|bat|cmd|ya?ml|toml|ini|cfg|env)$/i;
+  const folded = new Map();
+  const toolingFiles = [];
+  for (const [key, files] of components) {
+    if (files.length && files.every((f) => TOOLING_RE.test(f))) toolingFiles.push(...files);
+    else folded.set(key, files);
+  }
+  if (toolingFiles.length) folded.set('(tooling)', toolingFiles.sort());
+  const nodes = universeNodes(folded, detFacts?.internal || []);
+  return { components: folded, nodes, levelIndex, levelCount, totalLevels };
 }
 
 /**
@@ -188,9 +196,9 @@ function externalLabelForPackage(pkg, internalModules) {
   if (NON_SERVICE_PACKAGES.has(name)) return null;
   // Only keep packages that look like an external service the app calls.
   if (!SERVICE_HINT.test(name)) return null;
-  // Title-case-ish: @scope/name -> Name
-  const base = name.split('/').pop();
-  const label = base.split(/[-_]/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
+  // Collapse subpaths to the package root: mcp.types -> Mcp, sqlalchemy.dialects.postgresql -> Sqlalchemy
+  const root = name.split('/')[0].split('.')[0];
+  const label = root.split(/[-_]/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
   if (GENERIC_EXTERNAL.test(label)) return null;
   return label;
 }
@@ -233,9 +241,20 @@ export function envServiceLabel(k, ENV_SVC_KEY_RE = /^(?!.*__)[A-Z][A-Z0-9_]*(?:
   if (!ENV_SVC_KEY_RE.test(k)) return null;
   const prefix = k.replace(/_(?:URL|URI|HOST|ENDPOINT|BASE_URL)$/, '');
   const words = prefix.split('_').filter(Boolean);
-  // Drop endpoint-ish stems (last 1-2 words) so TOKEN_URL/MESSAGES_URL etc. collapse.
-  while (words.length > 1 && ENV_ENDPOINT_STEMS.has(words[words.length - 1].toLowerCase())) words.pop();
-  while (words.length > 2 && ENV_ENDPOINT_STEMS.has(words[words.length - 2].toLowerCase())) words.pop();
+  // Drop endpoint-ish stems from the END while any of the trailing 1-4 words
+  // is endpoint-ish — handles OPENAI_BATCH_ENDPOINT, XAI_OAUTH_DEVICE_CODE_URL,
+  // HINDSIGHT_API_TOKEN_URL etc. Loop until stable (not just 2 passes).
+  let changed = true;
+  while (changed && words.length > 1) {
+    changed = false;
+    for (let n = 1; n <= 4 && words.length > n; n++) {
+      if (ENV_ENDPOINT_STEMS.has(words[words.length - n].toLowerCase())) {
+        words.length -= n;
+        changed = true;
+        break;
+      }
+    }
+  }
   if (!words.length) return null;
   const label = words
     .map((w) => (w.length <= 3 && /^[A-Z]+$/.test(w) ? w.toUpperCase() : w[0] + w.slice(1).toLowerCase()))
@@ -255,9 +274,9 @@ export function envServiceLabel(k, ENV_SVC_KEY_RE = /^(?!.*__)[A-Z][A-Z0-9_]*(?:
  *  - allFiles: repo file list (seeds isolated components in the universe)
  *  - connectivity: {fileContentOf} SYNC full-content reader for the degree-0 audit
  */
-export function composeGraph(detFacts, symbolFacts, depth, externals = [], grouping = 'dir', callSites = [], internalModules = null, opts = {}) {
-  const { consumedHosts = [], envRefs = [], connectivity = null, allFiles = [] } = opts;
-  const { components, nodes: uniNodes } = buildNodes(detFacts, depth, grouping, allFiles);
+export function composeGraph(detFacts, symbolFacts, externals = [], callSites = [], internalModules = null, opts = {}) {
+  const { consumedHosts = [], envRefs = [], connectivity = null, allFiles = [], level = null, maxBlocks = 12 } = opts;
+  const { components, nodes: uniNodes, levelIndex, levelCount, totalLevels } = buildNodes(detFacts, allFiles, { level, maxBlocks });
   const nodes = uniNodes.map((n) => ({ id: n.id, label: n.path, path: n.path, group: n.group, type: null }));
   nodes.push(...externals);
   const edges = buildEdges(detFacts, components, uniNodes);
@@ -356,5 +375,11 @@ export function composeGraph(detFacts, symbolFacts, depth, externals = [], group
   // Degree-0 connectivity audit: every node should have at least one edge.
   // Nodes with none get a full-file fallback scan; findings become edges.
   const audit = auditConnectivity(graph, components, { fileContentOf: connectivity?.fileContentOf, envLabelOf: envServiceLabel });
-  return { graph, components, uniNodes, anchorCounts, audit };
+  // External hygiene: drop external nodes that ended up with zero edges —
+  // they carry no relationship information and only bloat the report.
+  const connectedIds = new Set();
+  for (const e of graph.edges) { connectedIds.add(e.from); connectedIds.add(e.to); }
+  graph.nodes = graph.nodes.filter((n) => n.path != null || connectedIds.has(n.id));
+  graph.edges = graph.edges.filter((e) => connectedIds.has(e.from) && connectedIds.has(e.to));
+  return { graph, components, uniNodes, anchorCounts, audit, level: { index: levelIndex, count: levelCount, total: totalLevels } };
 }

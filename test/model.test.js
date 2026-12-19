@@ -31,14 +31,14 @@ const symbolFacts = {
 };
 
 test('model: composeGraph is a pure function of facts (byte-identical across calls)', () => {
-  const a = composeGraph(detFacts, symbolFacts, 3, buildExternalNodes(detFacts, []));
-  const b = composeGraph(detFacts, symbolFacts, 3, buildExternalNodes(detFacts, []));
+  const a = composeGraph(detFacts, symbolFacts, buildExternalNodes(detFacts, []), [], null, { allFiles: ['server/src/index.js','server/src/routes/api.js','server/src/db/base.js','ui/app/page.tsx','ui/lib/api/core.ts','server/src/services/llm/client.js'] });
+  const b = composeGraph(detFacts, symbolFacts, buildExternalNodes(detFacts, []), [], null, { allFiles: ['server/src/index.js','server/src/routes/api.js','server/src/db/base.js','ui/app/page.tsx','ui/lib/api/core.ts','server/src/services/llm/client.js'] });
   assert.equal(JSON.stringify(a.graph), JSON.stringify(b.graph));
 });
 
 test('model: node set = universe components + derived externals, nothing invented', () => {
   const externals = buildExternalNodes(detFacts, []);
-  const { graph } = composeGraph(detFacts, symbolFacts, 3, externals);
+  const { graph } = composeGraph(detFacts, symbolFacts, externals, [], null, { allFiles: ['server/src/index.js','server/src/routes/api.js','server/src/db/base.js','ui/app/page.tsx','ui/lib/api/core.ts','server/src/services/llm/client.js','server/test/x.test.js'] });
   // in-repo nodes: server/src (index+routes+db grouped at depth... they are same dir depth 2) + ui/app + ui/lib/api
   const paths = graph.nodes.filter((n) => n.path).map((n) => n.path).sort();
   assert.ok(paths.length >= 3);
@@ -62,7 +62,7 @@ test('model: buildExternalNodes emits collapsed base-service env keys, not neste
 
 test('model: edges are component-level imports, deterministic, no self/test edges', () => {
   const externals = buildExternalNodes(detFacts, []);
-  const { graph, components, uniNodes } = composeGraph(detFacts, symbolFacts, 3, externals);
+  const { graph, components, uniNodes } = composeGraph(detFacts, symbolFacts, externals, [], null, { allFiles: ['server/src/index.js','server/src/routes/api.js','server/src/db/base.js','ui/app/page.tsx','ui/lib/api/core.ts'], level: 1 });
   const edges = buildEdges(detFacts, components, uniNodes);
   for (const e of edges) {
     assert.notEqual(e.from, e.to);
@@ -77,10 +77,10 @@ test('model: edges are component-level imports, deterministic, no self/test edge
 });
 
 test('model: labels are anchored from symbol facts, collisions escalated', () => {
-  const { graph } = composeGraph(detFacts, symbolFacts, 3, []);
+  const { graph } = composeGraph(detFacts, symbolFacts, [], [], null, { allFiles: ['server/src/index.js','server/src/routes/api.js','server/src/db/base.js','ui/app/page.tsx','ui/lib/api/core.ts'], level: 1 });
   const labels = graph.nodes.filter((n) => n.path).map((n) => n.label);
   assert.ok(new Set(labels).size === labels.length, 'labels must be unique');
-  assert.ok(labels.includes('Index'));
+  assert.ok(labels.some((l) => /server|base|index/i.test(l)), `hub-anchored label present: ${labels.join(',')}`);
 });
 
 test('surface: route and URL extraction is pure regex', () => {

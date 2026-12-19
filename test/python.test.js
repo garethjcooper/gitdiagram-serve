@@ -96,7 +96,7 @@ test('python: non-product filter excludes conftest/test_*.py from universe input
     ],
     external: [],
   };
-  const comps = buildNodeUniverse(det, 1);
+  const u = buildNodeUniverse(det, ['pkg/main.py', 'pkg/core.py', 'pkg/tests/test_core.py', 'pkg/conftest.py']); const comps = u.components;
   const allFiles = [...comps.values()].flat();
   assert.ok(allFiles.includes('pkg/core.py'));
   assert.ok(!allFiles.some((f) => f.includes('test_') || f.includes('conftest')), 'test files excluded');

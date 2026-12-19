@@ -11,8 +11,8 @@ import { collectSymbolFacts, clearSymbolCache, symbolCacheSize } from '../src/pi
  * across repeated runs, whether the symbol cache is cold or warm.
  */
 function deterministicProjection(detFacts, symbolFacts, slug) {
-  const comps = buildNodeUniverse(detFacts, 2);
-  const uni = universeNodes(comps);
+  const comps = buildNodeUniverse(detFacts, ["a/x.js","a/y.js","b/z.js"]);
+  const uni = universeNodes(comps.components ?? comps);
   // Simulate an LLM graph that mentions one universe node + one external.
   const graph = {
     nodes: [
@@ -66,8 +66,8 @@ test('determinism: universe composition is a pure function of detFacts', () => {
     { from: 'a/x.js', to: 'a/y.js' },
     { from: 'b/z.js', to: 'a/x.js' },
   ], external: [] };
-  const r1 = JSON.stringify(universeNodes(buildNodeUniverse(detFacts, 2)));
-  const r2 = JSON.stringify(universeNodes(buildNodeUniverse(detFacts, 2)));
+  const r1 = JSON.stringify(universeNodes(buildNodeUniverse(detFacts, ["a/x.js","a/y.js","b/z.js"]).components, detFacts.internal));
+  const r2 = JSON.stringify(universeNodes(buildNodeUniverse(detFacts, ["a/x.js","a/y.js","b/z.js"]).components, detFacts.internal));
   assert.equal(r1, r2);
 });
 

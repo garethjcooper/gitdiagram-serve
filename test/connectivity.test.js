@@ -12,21 +12,20 @@ const symbolFacts = { byPath: new Map() };
 
 // --- 1. Universe seeding: isolated product files become singleton nodes ---
 
-test('universe: isolated source files seed singleton components from allFiles', () => {
+test('universe: isolated source files seed level 0 as singleton groups', () => {
   const detFacts = { internal: [{ from: 'src/a.js', to: 'src/b.js', kind: 'import' }], external: [] };
   const allFiles = ['src/a.js', 'src/b.js', 'scripts/seed.py', 'README.md', 'src/util.test.js'];
-  const comps = buildNodeUniverse(detFacts, 2, 'dir', allFiles);
-  assert.ok(comps.has('src'), 'imported dir present');
-  assert.ok(comps.has('scripts'), 'isolated scripts/seed.py becomes its own group');
-  assert.ok(comps.get('scripts').includes('scripts/seed.py'));
-  const all = [...comps.values()].flat();
+  const u = buildNodeUniverse(detFacts, allFiles, { level: 0 });
+  const all = [...u.components.values()].flat();
+  assert.ok(all.includes('scripts/seed.py'), 'isolated scripts/seed.py is its own group at level 0');
+  assert.ok(all.includes('src/a.js') && all.includes('src/b.js'));
   assert.ok(!all.includes('README.md'), 'non-source file excluded');
   assert.ok(!all.includes('src/util.test.js'), 'test file excluded');
 });
 
-test('universe: without allFiles, no-imports still yields no nodes (backward compat)', () => {
-  const comps = buildNodeUniverse({ internal: [], external: [] }, 2);
-  assert.equal(comps.size, 0);
+test('universe: without allFiles, no-imports still yields no groups', () => {
+  const u = buildNodeUniverse({ internal: [], external: [] }, []);
+  assert.equal(u.components.size, 0);
 });
 
 // --- 2. Consumed hosts + env refs become edges in composeGraph ---
@@ -34,7 +33,7 @@ test('universe: without allFiles, no-imports still yields no nodes (backward com
 test('composeGraph: consumedHosts create component -> host edges', () => {
   const detFacts = { internal: [{ from: 'server/src/index.js', to: 'server/src/api.js', kind: 'import' }], external: [] };
   const allFiles = ['server/src/index.js', 'server/src/api.js'];
-  const { graph } = composeGraph(detFacts, symbolFacts, 2, [], 'dir', [], null, {
+  const { graph } = composeGraph(detFacts, symbolFacts, [], [], null, {
     allFiles,
     consumedHosts: [{ target: 'api.stripe.com', evidencePath: 'server/src/api.js' }],
   });
@@ -52,7 +51,7 @@ test('composeGraph: envRefs attach env-derived external nodes to referencing com
   const envKeys = ['HINDSIGHT_API_URL'];
   const externals = buildExternalNodes(detFacts, envKeys);
   assert.equal(externals.length, 1);
-  const { graph } = composeGraph(detFacts, symbolFacts, 2, externals, 'dir', [], null, {
+  const { graph } = composeGraph(detFacts, symbolFacts, externals, [], null, {
     allFiles: ['svc/main.py', 'svc/util.py'],
     envRefs: [{ key: 'HINDSIGHT_API_URL', from: 'svc/main.py' }],
   });
@@ -79,7 +78,7 @@ test('audit: degree-0 node gets a full-file fallback edge to a literal host', ()
     'worker/alone.py': `${longPad}\nURL = "https://api.fireworks.ai/inference/v1/x"\n`,
   };
   const allFiles = ['worker/alone.py'];
-  const { graph, audit } = composeGraph(detFacts, symbolFacts, 2, [], 'dir', [], null, {
+  const { graph, audit } = composeGraph(detFacts, symbolFacts, [], [], null, {
     allFiles,
     connectivity: { fileContentOf: (p) => contents[p] ?? null },
   });
@@ -94,7 +93,7 @@ test('audit: degree-0 node gets a full-file fallback edge to a literal host', ()
 test('audit: truly standalone node stays unconnected and is reported', () => {
   const detFacts = { internal: [], external: [] };
   const contents = { 'tools/lonely.py': 'print("hello")\n' };
-  const { graph, audit } = composeGraph(detFacts, symbolFacts, 2, [], 'dir', [], null, {
+  const { graph, audit } = composeGraph(detFacts, symbolFacts, [], [], null, {
     allFiles: ['tools/lonely.py'],
     connectivity: { fileContentOf: (p) => contents[p] ?? null },
   });
@@ -108,7 +107,7 @@ test('audit: env key in full file content creates edge to env-derived external',
   const detFacts = { internal: [], external: [] };
   const externals = buildExternalNodes(detFacts, ['DOCLING_URL']);
   const contents = { 'worker/alone.py': 'import os\nX = os.environ["DOCLING_URL"]\n' };
-  const r = composeGraph(detFacts, symbolFacts, 2, externals, 'dir', [], null, {
+  const r = composeGraph(detFacts, symbolFacts, externals, [], null, {
     allFiles: ['worker/alone.py'],
     connectivity: { fileContentOf: (p) => contents[p] ?? null },
   });
@@ -130,7 +129,7 @@ test('regression: trailing/double-dot hosts never crash hostLabel (hindsight run
   assert.ok(!urls.some((u) => /\.$/.test(u.replace(/^https?:\/\//, '').split('/')[0])), 'no host with trailing dot');
   // and composeGraph must not throw on such a host
   const detFacts = { internal: [], external: [] };
-  const r = composeGraph(detFacts, symbolFacts, 2, [], 'dir', [], null, {
+  const r = composeGraph(detFacts, symbolFacts, [], [], null, {
     allFiles: ['worker/alone.py'],
     consumedHosts: [{ target: 'api.stripe.com.', evidencePath: 'worker/alone.py' }],
     connectivity: { fileContentOf: () => 'const u = "https://api.stripe.com./v1";\n' },
@@ -145,8 +144,8 @@ test('regression: trailing/double-dot hosts never crash hostLabel (hindsight run
 test('universe: config and .d.ts files are not product components', () => {
   const detFacts = { internal: [{ from: 'src/a.js', to: 'src/b.js', kind: 'import' }], external: [] };
   const allFiles = ['src/a.js', 'src/b.js', 'server/eslint.config.mjs', 'ui/next.config.ts', 'ui/types/x.d.ts', 'vite.config.js'];
-  const comps = buildNodeUniverse(detFacts, 2, 'dir', allFiles);
-  const all = [...comps.values()].flat();
+  const u = buildNodeUniverse(detFacts, allFiles, { level: 0 });
+  const all = [...u.components.values()].flat();
   assert.ok(!all.some((f) => /\.(?:config|setup)\.[cm]?[jt]sx?$|\.d\.[cm]?ts$/.test(f)), `config/decl files excluded: ${all.join(',')}`);
 });
 
@@ -182,7 +181,7 @@ test('composeGraph: env ref via getEnv() helper attaches external node to refere
   const externals = buildExternalNodes(detFacts, ['ARCHITXT_GOTENBERG_URL']);
   assert.equal(externals.length, 1);
   assert.match(externals[0].label, /Gotenberg/);
-  const { graph } = composeGraph(detFacts, symbolFacts, 2, externals, 'dir', [], null, {
+  const { graph } = composeGraph(detFacts, symbolFacts, externals, [], null, {
     allFiles: ['server/src/index.js', 'server/src/api.js'],
     envRefs: [{ key: 'ARCHITXT_GOTENBERG_URL', from: 'server/src/index.js' }],
   });

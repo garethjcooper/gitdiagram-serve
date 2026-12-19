@@ -136,7 +136,25 @@ export function composeMountedRoutes(fileRoutes, mounts) {
 }
 
 /** Hosts that are never meaningful "consumed services". */
-const DROP_HOSTS = new Set(['localhost', '127.0.0.1', '0.0.0.0', '::1', 'github.com', 'gitlab.com', 'bitbucket.org']);
+const DROP_HOSTS = new Set([
+  'localhost', '127.0.0.1', '0.0.0.0', '::1', 'github.com', 'gitlab.com', 'bitbucket.org',
+  // package registries / install & doc hosts that appear in shell scripts and comments
+  'npmjs.com', 'www.npmjs.com', 'registry.npmjs.org', 'pypi.org', 'files.pythonhosted.org',
+  'go.dev', 'rustup.rs', 'sh.rustup.rs', 'deb.nodesource.com', 'astral.sh',
+  'raw.githubusercontent.com', 'swagger.io', 'openapi-generator.tech',
+  // social / marketing / doc-link hosts, never runtime calls
+  'x.com', 'www.x.com', 'twitter.com', 'linkedin.com', 'www.linkedin.com', 'calendly.com',
+  'youtube.com', 'www.youtube.com', 'youtube-nocookie.com', 'www.youtube-nocookie.com',
+  'host.docker.internal',
+]);
+
+/** Host label segments that mark placeholder/example/throwaway targets. */
+const PLACEHOLDER_SEGMENTS = new Set(['example', 'examples', 'xxx', 'sample', 'demo', 'placeholder', 'changeme', 'my', 'your']);
+
+/** True for private/loopback/link-local IPs — never an external service. */
+function isPrivateIp(h) {
+  return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|127\.|0\.0\.0\.0$)/.test(h);
+}
 
 /** Hosts from doc comments / XML namespaces / examples — not runtime calls. */
 const DOC_HOST_RE = /^(www\.)?(w3\.org|opengroup\.org|gexf\.net|graphml\.graphdrawing\.org|mermaid\.js\.org|docs\.structurizr\.com|example\.com|example\.org|api\.example\.com|likec4\.dev|architxtlabs\.com|discord\.gg)$/i;
@@ -154,12 +172,18 @@ const DOC_TLD_RE = /\.(org|net|md|txt)$/i;
 export function isServiceHost(host) {
   const h = String(host).toLowerCase();
   if (DROP_HOSTS.has(h)) return false;
+  if (isPrivateIp(h)) return false;                 // RFC1918 / loopback / link-local
   if (/^[.]+$/.test(h)) return false;               // '...', '..' — regex noise
   if (!h.includes('.') && h.length <= 6) return false; // 'h', 'h2', 'test', 'stub', 'docling' noise guard
   if (NOISE_HOST_RE.test(h) && h.length <= 6) return false; // short single-token garbage
   if (DOC_HOST_RE.test(h)) return false;            // w3.org, gexf.net, ...
   if (DOC_TLD_RE.test(h)) return false;
   if (h === 'example' || h.endsWith('.example')) return false;
+  // placeholder/example hosts: any DNS label segment that is a placeholder
+  // (dev.example.com, xxx.supabase.co), or a bare placeholder hostname (your-api)
+  const segs = h.split('.');
+  if (segs.some((s) => PLACEHOLDER_SEGMENTS.has(s) || /^your[-.]/.test(s))) return false;
+  if (h.startsWith('docs.')) return false;         // docs.docker.com, docs.astral.sh, ...
   // Must look like a real host: contains a dot, or is a docker-style
   // service name with a port (e.g. "docling:5001" -> handled by caller).
   if (!h.includes('.') && !h.includes(':')) {

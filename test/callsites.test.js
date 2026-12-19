@@ -81,7 +81,7 @@ test('graph: call-site edges are deterministic with detLabel and evidence', () =
     { from: 'src/api/client.js', target: 'api.stripe.com', kind: 'http', type: 'calls', label: 'POST https://api.stripe.com/v1/charges' },
     { from: 'src/api/client.js', target: 'db', kind: 'client', type: 'reads', label: 'reads SELECT' },
   ];
-  const { graph } = composeGraph(detFacts, { byPath: new Map() }, 2, [], 'dir', callSites);
+  const { graph } = composeGraph(detFacts, { byPath: new Map() }, [], callSites, null, { allFiles: ['src/api/client.js', 'src/api/server.js'] });
   const http = graph.edges.find((e) => e.detLabel === 'POST https://api.stripe.com/v1/charges');
   assert.ok(http, 'http call-site edge present');
   assert.equal(http.source, 'deterministic');
@@ -92,7 +92,7 @@ test('graph: call-site edges are deterministic with detLabel and evidence', () =
   assert.equal(dbEdge.type, 'reads');
 
   // Determinism: identical across runs; report shows detLabel not LLM label
-  const again = composeGraph(detFacts, { byPath: new Map() }, 2, [], 'dir', JSON.parse(JSON.stringify(callSites))).graph;
+  const again = composeGraph(detFacts, { byPath: new Map() }, [], JSON.parse(JSON.stringify(callSites)), null, { allFiles: ['src/api/client.js', 'src/api/server.js'] }).graph;
   assert.equal(JSON.stringify(again.edges), JSON.stringify(graph.edges));
   const md = compileStructuredReport(graph);
   assert.match(md, /\| POST https:\/\/api\.stripe\.com\/v1\/charges \| .* \| `src\/api\/client\.js` \|/);
@@ -102,7 +102,7 @@ test('graph: call-site edges are deterministic with detLabel and evidence', () =
 test('graph: LLM label overwrite does not leak into report verb', () => {
   const detFacts = { internal: [{ from: 'src/a.js', to: 'src/b.js', kind: 'import' }] };
   const callSites = [{ from: 'src/a.js', target: 'db', kind: 'client', type: 'reads', label: 'reads users' }];
-  const { graph } = composeGraph(detFacts, { byPath: new Map() }, 2, [], 'dir', callSites);
+  const { graph } = composeGraph(detFacts, { byPath: new Map() }, [], callSites, null, { allFiles: ['src/a.js', 'src/b.js'] });
   // simulate the annotation merge (LLM rewrites `label` only)
   graph.edges.forEach((e) => { e.label = 'LLM prose label'; });
   const md = compileStructuredReport(graph);

@@ -81,9 +81,10 @@ export async function analyzeRepository(repoRef, options = {}, onProgress = () =
   onProgress('symbol-prepass', { filesWithSymbols: symbolFacts.byPath.size, scannedFiles: symbolFacts.scannedFiles, cache: symbolFacts.cache });
 
   // --- Deterministic graph skeleton (no LLM) ---
-  const depth = Number(options.universeDepth ?? (process.env.GITDIAGRAM_SERVE_UNIVERSE_DEPTH || 2));
-  const grouping = String(options.universeGrouping ?? process.env.GITDIAGRAM_SERVE_UNIVERSE_GROUPING ?? 'dir').toLowerCase() === 'community'
-    ? 'community' : 'dir';
+  // Hierarchy is the ONLY grouping: level = explicit request level or the
+  // coarsest level with <= GITDIAGRAM_SERVE_MAX_BLOCKS (default 12) blocks.
+  const maxBlocks = Number(options.maxBlocks ?? (process.env.GITDIAGRAM_SERVE_MAX_BLOCKS || 12));
+  const level = options.level != null ? Number(options.level) : null;
   const internalModules = deriveInternalModules(repo.files);
   const externals = buildExternalNodes(detFacts, envKeys, internalModules);
   // Full-content lookup for the degree-0 connectivity audit: the main
@@ -96,16 +97,19 @@ export async function analyzeRepository(repoRef, options = {}, onProgress = () =
     }
     return fullContentCache.get(p);
   };
-  const { graph, components, uniNodes, anchorCounts, audit } = composeGraph(
-    detFacts, symbolFacts, depth, externals, grouping, callSites, internalModules,
+  const { graph, components, uniNodes, anchorCounts, audit, level: levelInfo } = composeGraph(
+    detFacts, symbolFacts, externals, callSites, internalModules,
     {
       allFiles: repo.files,
       consumedHosts: surface.consumedCode.map((c) => ({ target: c.target, evidencePath: c.evidencePath })),
       envRefs: envKeyRefs,
       connectivity: { fileContentOf },
+      level,
+      maxBlocks,
     },
   );
-  onProgress('graph-composed', { components: components.size, grouping, nodes: graph.nodes.length, edges: graph.edges.length, anchored: anchorCounts?.anchored, collisions: anchorCounts?.collisions, connectivityAudit: audit });
+  // Tooling fold happens inside buildNodes; progress just reports the result.
+  onProgress('graph-composed', { level: levelInfo, components: components.size, nodes: graph.nodes.length, edges: graph.edges.length, anchored: anchorCounts?.anchored, collisions: anchorCounts?.collisions, connectivityAudit: audit });
   const surfaceBlock = {
     exposed: surface.exposed.map((e) => ({ ...e, confidence: manifestScan.exposedPorts.length > 0 ? 'confirmed' : e.confidence })),
     consumed: surface.consumedCode.map((c) => ({ target: c.target, via: c.via })),

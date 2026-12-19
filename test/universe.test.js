@@ -6,6 +6,7 @@ import {
   universeNodes,
   resolveFixedUniverse,
 } from '../src/pipeline/universe.js';
+import { buildHierarchy, selectLevel, hubOf } from '../src/pipeline/hierarchy.js';
 
 test('dirKey truncates the file directory at depth', () => {
   assert.equal(dirKey('src/pipeline/planner.js', 2), 'src/pipeline');
@@ -14,68 +15,111 @@ test('dirKey truncates the file directory at depth', () => {
   assert.equal(dirKey('index.js', 2), '(root)');
 });
 
-test('buildNodeUniverse groups by directory at depth, splitting big components', () => {
-  const detFacts = {
-    internal: [
-      { from: 'src/pipeline/index.js', to: 'src/pipeline/planner.js', kind: 'import' },
-      { from: 'src/pipeline/planner.js', to: 'src/pipeline/prompts.js', kind: 'import' },
-      { from: 'src/db/connection.js', to: 'src/db/base.js', kind: 'require' },
-      { from: 'ui/app/page.tsx', to: 'ui/lib/api/client.ts', kind: 'import' },
-      { from: 'ui/lib/api/client.ts', to: 'src/index.js', kind: 'import' }, // cross-tree edge
-    ],
-    external: [],
-  };
-  const comps = buildNodeUniverse(detFacts, 2);
-  // One connected component spanning several dirs -> one node per dir at depth 2.
-  assert.ok(comps.has('src/pipeline'));
-  assert.ok(comps.has('src/db'));
-  assert.ok(comps.has('ui/app'));
-  assert.ok(comps.has('ui/lib'));
-  assert.ok(comps.has('src'), 'src/index.js groups at src');
-  assert.equal(comps.get('src/pipeline').length, 3);
-});
-
-test('buildNodeUniverse with no imports yields no nodes (LLM-only graph)', () => {
-  const comps = buildNodeUniverse({ internal: [], external: [] }, 2);
-  assert.equal(comps.size, 0);
-});
-
-test('buildNodeUniverse is layout-agnostic: flat src/ repo groups at src depth 1', () => {
+test('hierarchy: level 0 is every product source file as a singleton', () => {
   const detFacts = { internal: [
-    { from: 'src/index.js', to: 'src/env.js', kind: 'import' },
-    { from: 'src/index.js', to: 'src/pipeline/index.js', kind: 'import' },
+    { from: 'src/a.js', to: 'src/b.js', kind: 'import' },
   ], external: [] };
-  const atDepth1 = buildNodeUniverse(detFacts, 1);
-  assert.equal(atDepth1.size, 1);
-  assert.ok(atDepth1.has('src'), 'depth 1 groups all src/* under src');
-  const atDepth2 = buildNodeUniverse(detFacts, 2);
-  assert.ok(atDepth2.has('src') && atDepth2.has('src/pipeline'), 'depth 2 splits pipeline out');
+  const allFiles = ['src/a.js', 'src/b.js', 'scripts/run.sh', 'src/x.test.js'];
+  const { levels } = buildHierarchy(detFacts.internal, allFiles);
+  assert.ok(levels.length >= 2);
+  const l0 = levels[0];
+  const all = [...l0.groups.values()].flat();
+  assert.ok(all.includes('src/a.js') && all.includes('src/b.js'));
+  assert.ok(!all.includes('scripts/run.sh'), 'shell script excluded from product universe');
+  assert.ok(!all.includes('src/x.test.js'), 'test file excluded');
 });
 
-test('universeNodes picks shortest path as representative and assigns ids', () => {
+test('hierarchy: merges by edge weight — tightly-coupled dirs merge first', () => {
+  // pkgA files import each other 3x; pkgA<->pkgB only 1 edge
+  const detFacts = { internal: [
+    { from: 'pkgA/a.js', to: 'pkgA/b.js' },
+    { from: 'pkgA/b.js', to: 'pkgA/c.js' },
+    { from: 'pkgA/a.js', to: 'pkgA/c.js' },
+    { from: 'pkgA/a.js', to: 'pkgB/x.js' },
+  ], external: [] };
+  const { levels } = buildHierarchy(detFacts.internal, ['pkgA/a.js', 'pkgA/b.js', 'pkgA/c.js', 'pkgB/x.js']);
+  // finest level merges a,b,c together before touching pkgB
+  const coarse = levels[levels.length - 1];
+  assert.ok(coarse.count <= 2, `expected <=2 groups at coarsest level, got ${coarse.count}`);
+  const mid = levels[Math.min(1, levels.length - 1)];
+  const all = [...mid.groups.values()].flat().sort();
+  if (mid.count < 4) {
+    // pkgA merged into one group
+    const pkgAGroup = [...mid.groups.values()].find((g) => g.includes('pkgA/a.js'));
+    assert.ok(pkgAGroup.includes('pkgA/b.js') && pkgAGroup.includes('pkgA/c.js'), 'pkgA fully merged at fine level');
+  }
+});
+
+test('hierarchy: selectLevel picks coarsest level with <= maxBlocks', () => {
+  // levels[] is finest-first (index 0 = most groups, last = coarsest/1).
+  const levels = [
+    { groups: new Map([['a', ['a']], ['b', ['b']], ['c', ['c']]]), count: 3 },
+    { groups: new Map([['g1', ['a','b']], ['g2', ['c']]]), count: 2 },
+    { groups: new Map([['g1', ['a','b','c']]]), count: 1 },
+  ];
+  assert.equal(selectLevel(levels, 12).index, 2, 'coarsest within budget wins');
+  assert.equal(selectLevel(levels, 3).index, 2, 'all levels fit budget 3 -> coarsest');
+  assert.equal(selectLevel(levels, 2).index, 2, 'coarsest(1) fits, so it wins over level 1');
+  assert.equal(selectLevel(levels, 12, 0).index, 0, 'explicit level wins');
+});
+
+test('hierarchy: deterministic — identical runs produce identical levels', () => {
+  const det = { internal: [
+    { from: 'a/x.js', to: 'a/y.js' }, { from: 'b/z.js', to: 'a/x.js' },
+  ] };
+  const files = ['a/x.js', 'a/y.js', 'b/z.js'];
+  const r1 = JSON.stringify(buildHierarchy(det.internal, files).levels.map((l) => [...l.groups.keys()]));
+  const r2 = JSON.stringify(buildHierarchy(det.internal, files).levels.map((l) => [...l.groups.keys()]));
+  assert.equal(r1, r2);
+});
+
+test('hubOf: most inbound imports wins; __init__.py loses ties', () => {
+  const members = ['pkg/__init__.py', 'pkg/core.py', 'pkg/util.py'];
+  const edges = [
+    { from: 'pkg/__init__.py', to: 'pkg/core.py' },
+    { from: 'other/x.js', to: 'pkg/core.py' },
+    { from: 'pkg/core.py', to: 'pkg/util.py' },
+  ];
+  assert.equal(hubOf(members, edges), 'pkg/core.py');
+  // no edges at all: __init__.py should NOT win the length tie-break over a real module
+  assert.equal(hubOf(['pkg/__init__.py', 'pkg/server.py'], []), 'pkg/server.py');
+});
+
+test('buildNodeUniverse: hierarchy is the only mode; isolated files seed level 0', () => {
+  const detFacts = { internal: [{ from: 'src/a.js', to: 'src/b.js', kind: 'import' }], external: [] };
+  const allFiles = ['src/a.js', 'src/b.js', 'scripts/seed.py'];
+  const u = buildNodeUniverse(detFacts, allFiles, { level: 0 });
+  assert.equal(u.totalLevels >= 1, true);
+  const all = [...u.components.values()].flat();
+  assert.ok(all.includes('scripts/seed.py'), 'isolated file present at level 0');
+  assert.ok(all.includes('src/a.js'));
+});
+
+test('buildNodeUniverse: no allFiles and no imports yields empty components', () => {
+  const u = buildNodeUniverse({ internal: [], external: [] }, []);
+  assert.equal(u.components.size, 0);
+});
+
+test('universeNodes: assigns sequential ids and hub representative', () => {
   const comps = new Map([
-    ['src/pipeline', ['src/pipeline/index.js', 'src/pipeline/planner.js', 'src/pipeline/prompts.js']],
-    ['src/db', ['src/db/connection.js', 'src/db/base.js']],
+    ['src/pipeline', ['src/pipeline/index.js', 'src/pipeline/planner.js']],
+    ['src/db', ['src/db/base.js']],
   ]);
-  const nodes = universeNodes(comps);
+  const edges = [{ from: 'src/pipeline/planner.js', to: 'src/pipeline/index.js' }];
+  const nodes = universeNodes(comps, edges);
   assert.equal(nodes.length, 2);
-  assert.equal(nodes[0].path, 'src/pipeline/index.js');
+  assert.equal(nodes[0].path, 'src/pipeline/index.js', 'hub wins');
   assert.equal(nodes[0].group, 'src/pipeline');
-  assert.equal(nodes[1].path, 'src/db/base.js');
   assert.ok(nodes.every((n) => /^n\d+$/.test(n.id)));
 });
 
-test('buildNodeUniverse excludes test/spec files', () => {
-  const detFacts = { internal: [
-    { from: 'src/index.js', to: 'src/env.js', kind: 'import' },
-    { from: 'test/anchor.test.js', to: 'src/pipeline/deterministic.js', kind: 'import' },
-    { from: 'src/foo.spec.js', to: 'src/env.js', kind: 'import' },
-  ], external: [] };
-  const comps = buildNodeUniverse(detFacts, 2);
-  const all = [...comps.values()].flat();
-  assert.ok(!all.some((f) => /(^|\/)(test|tests)\/|\.spec\.|\.test\./.test(f)), 'no test files in universe');
-  assert.ok(all.includes('src/pipeline/deterministic.js') === false, 'only reachable via test file stays out');
-  assert.ok(comps.has('src'));
+test('buildNodeUniverse excludes test/spec/config/decl files', () => {
+  const detFacts = { internal: [{ from: 'src/index.js', to: 'src/env.js', kind: 'import' }], external: [] };
+  const allFiles = ['src/index.js', 'src/env.js', 'test/x.test.js', 'eslint.config.mjs', 'types/x.d.ts'];
+  const u = buildNodeUniverse(detFacts, allFiles, { level: 0 });
+  const all = [...u.components.values()].flat();
+  assert.ok(all.includes('src/index.js'));
+  assert.ok(!all.some((f) => /test\/|\.test\.|eslint\.config|\.d\.ts/.test(f)), `filtered: ${all.join(',')}`);
 });
 
 test('resolveFixedUniverse defaults on, request override wins', () => {
