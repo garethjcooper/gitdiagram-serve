@@ -282,9 +282,10 @@ export function composeGraph(detFacts, symbolFacts, depth, externals = [], group
   // Call-site edges: component -> external host (http) with verb+URL label,
   // or component -> synthetic service node for client receivers (db/redis/...).
   const extNodeByHost = new Map(); // url host -> external node id (created on demand)
-  const hostLabel = (host) => host.split('.').map((w) => w[0].toUpperCase() + w.slice(1)).join('.');
+  const hostLabel = (host) => host.split('.').map((w) => (w ? w[0].toUpperCase() + w.slice(1) : w)).join('.');
   const ensureHostNode = (host) => {
-    const key = host.toLowerCase();
+    host = String(host || '').replace(/\.+$/, '');
+    const key = host.toLowerCase().replace(/\.+$/, '');
     if (extNodeByHost.has(key)) return extNodeByHost.get(key);
     // Reuse an existing external node whose label normalizes to the host, if any.
     for (const x of externals) {

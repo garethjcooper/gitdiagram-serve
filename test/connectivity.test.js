@@ -122,6 +122,24 @@ test('isolatedNodes: returns nodes with zero incident edges', () => {
   assert.deepEqual(isolatedNodes(g).map((n) => n.id), ['c']);
 });
 
+test('regression: trailing/double-dot hosts never crash hostLabel (hindsight run failure)', async () => {
+  const { extractLiteralUrls } = await import('../src/pipeline/surface.js');
+  // prose-style URLs with a trailing dot must not produce an empty host segment
+  const urls = extractLiteralUrls('see https://api.stripe.com. for docs, or https://a..b.com/x');
+  assert.ok(urls.some((u) => u.includes('api.stripe.com')), 'trailing dot host still captured');
+  assert.ok(!urls.some((u) => /\.$/.test(u.replace(/^https?:\/\//, '').split('/')[0])), 'no host with trailing dot');
+  // and composeGraph must not throw on such a host
+  const detFacts = { internal: [], external: [] };
+  const r = composeGraph(detFacts, symbolFacts, 2, [], 'dir', [], null, {
+    allFiles: ['worker/alone.py'],
+    consumedHosts: [{ target: 'api.stripe.com.', evidencePath: 'worker/alone.py' }],
+    connectivity: { fileContentOf: () => 'const u = "https://api.stripe.com./v1";\n' },
+  });
+  assert.ok(r.graph.nodes.length >= 1);
+  const hostNode = r.graph.nodes.find((n) => n.path == null);
+  assert.ok(hostNode && !hostNode.label.endsWith('.'), `label clean: ${hostNode?.label}`);
+});
+
 // --- 4. collectEnvKeyRefs / collectEnvKeys per-file ---
 
 test('collectEnvKeyRefs returns per-file refs; collectEnvKeys still returns sorted unique keys', async () => {

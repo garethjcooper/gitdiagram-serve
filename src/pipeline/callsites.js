@@ -62,7 +62,7 @@ function verbType(name) {
 }
 
 function hostOf(url) {
-  return url.replace(/^https?:\/\//, '').split('/')[0].split(':')[0];
+  return url.replace(/^https?:\/\//, '').split('/')[0].split(':')[0].replace(/\.+$/, '');
 }
 
 /** Shorten a SQL/arg literal to a readable token (first identifier-ish word, else first 24 chars). */

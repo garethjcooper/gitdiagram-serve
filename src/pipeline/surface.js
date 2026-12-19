@@ -18,7 +18,9 @@ const PY_ROUTE_RE = /@([A-Za-z_]\w*)\.(?:get|post|put|patch|delete|websocket|hea
 // Router prefixes: only APIRouter(prefix=...) / Blueprint(url_prefix=...) are
 // file-local route prefixes — a bare prefix= match would also hit include_router
 // mounts and prefix every route in the entrypoint with the mount prefix.
-const URL_RE = /\bhttps?:\/\/[a-zA-Z0-9.\-]+(?::\d+)?(?:\/[a-zA-Z0-9\-_./]*)?/g;
+// Host must start and end with an alphanumeric so trailing/double dots in
+// prose ("see https://api.stripe.com.") can never reach hostLabel().
+const URL_RE = /\bhttps?:\/\/[a-zA-Z0-9](?:[a-zA-Z0-9.\-]*[a-zA-Z0-9])?(?::\d+)?(?:\/[a-zA-Z0-9\-_./]*)?/g;
 
 /** Test/doc/config files never define a real runtime consumed service. */
 const NON_RUNTIME_FILE_RE = /(^|\/)(test|tests|__tests__|spec|e2e|fixtures?|mocks?)(\/|$)|\.(test|spec|mock)\.[a-z]+$|(^|\/)(docs?|documentation)\//i
@@ -250,7 +252,7 @@ export async function collectSurfaceFacts(repo, opts = {}) {
     for (const u of extractLiteralUrls(head)) {
       if (seenUrls.has(u)) continue;
       seenUrls.add(u);
-      const host = u.replace(/^https?:\/\//, '').split('/')[0].split(':')[0];
+      const host = u.replace(/^https?:\/\//, '').split('/')[0].split(':')[0].replace(/\.+$/, '');
       if (!isServiceHost(host)) continue;
       if (!consumedByHost.has(host)) consumedByHost.set(host, { target: host, via: 'code', evidencePath: f });
     }

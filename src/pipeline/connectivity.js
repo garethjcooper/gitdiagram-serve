@@ -32,7 +32,7 @@ function nextExternalId(nodes) {
 const hostLabel = (host) => host.split('.').map((w) => (w ? w[0].toUpperCase() + w.slice(1) : w)).join('.');
 
 function hostOf(url) {
-  return url.replace(/^https?:\/\//, '').split('/')[0].split(':')[0];
+  return url.replace(/^https?:\/\//, '').split('/')[0].split(':')[0].replace(/\.+$/, '');
 }
 
 /** Nodes with zero incident edges — candidates for the audit. */
