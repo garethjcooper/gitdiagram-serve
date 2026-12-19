@@ -24,12 +24,12 @@ export function compileTable(graph) {
   const edges = Array.isArray(graph.edges) ? graph.edges : [];
 
   const lines = ['**Systems Inventory:**', ''];
-  lines.push('| System Name | Type | Description |');
-  lines.push('|-------------|------|-------------|');
+  lines.push('| System Name | Subsystem | Type | Description |');
+  lines.push('|-------------|-----------|------|-------------|');
   for (const n of nodes) {
     const type = n.type || n.shape || '';
     const desc = n.path || n.group || '';
-    lines.push(`| ${cell(n.label)} | ${cell(type)} | ${cell(desc)} |`);
+    lines.push(`| ${cell(n.label)} | ${cell(n.group)} | ${cell(type)} | ${cell(desc)} |`);
   }
 
   lines.push('');

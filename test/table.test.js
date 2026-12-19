@@ -17,9 +17,9 @@ const graph = {
 test('compileTable emits Systems Inventory with node rows', () => {
   const md = compileTable(graph);
   assert.ok(md.includes('**Systems Inventory:**'));
-  assert.ok(md.includes('| System Name | Type | Description |'));
-  assert.ok(md.includes('| API | server | src/api.js |'));
-  assert.ok(md.includes('| Database | database | - |'));
+  assert.ok(md.includes('| System Name | Subsystem | Type | Description |'));
+  assert.ok(md.includes('| API | Server | server | src/api.js |'));
+  assert.ok(md.includes('| Database | - | database | - |'));
 });
 
 test('compileTable emits Connection Mappings in edge-ctx column order', () => {
