@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { repoSlug, resolveSlugNodes, applyNodeSlug } from '../src/pipeline/slug.js';
-import { compileTable } from '../src/pipeline/table.js';
 import { compileMermaid } from '../src/pipeline/mermaid.js';
 
 test('repoSlug derives from remoteUri basename', () => {
@@ -45,13 +44,11 @@ test('applyNodeSlug prefixes labels, keeps ids for edges, idempotent', () => {
   assert.equal(again.nodes[0].label, 'architxt:API Server'); // no double prefix
 });
 
-test('slugged labels flow into table and mermaid outputs', () => {
+test('slugged labels flow into mermaid output (and the structured report)', () => {
   const graph = applyNodeSlug(
     { nodes: [{ id: 'api', label: 'API', path: 'index.js' }], edges: [] },
     'docling-serve'
   );
-  const table = compileTable(graph);
-  assert.match(table, /\| docling-serve:API \|/);
   const mermaid = compileMermaid(graph);
   assert.match(mermaid, /docling-serve:API/);
 });

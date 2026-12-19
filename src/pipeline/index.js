@@ -33,7 +33,7 @@ import { collectCallSiteFacts } from './callsites.js';
 import { composeGraph, buildExternalNodes, deriveInternalModules } from './model.js';
 import { generateExplanation, generateSummary, generateAnnotations } from './annotator.js';
 import { compileMermaid } from './mermaid.js';
-import { compileTable, resolveOutputFormat } from './table.js';
+import { resolveOutputFormat } from './table.js';
 import { compileStructuredReport } from './report.js';
 import { repoSlug, resolveSlugNodes, applyNodeSlug } from './slug.js';
 
@@ -124,12 +124,13 @@ export async function analyzeRepository(repoRef, options = {}, onProgress = () =
   const outGraph = slug ? applyNodeSlug(graph, slug) : graph;
   if (slug) onProgress('nodes-slugged', { slug, nodes: outGraph.nodes.length });
   const mermaid = outputFormat !== 'table' ? compileMermaid(outGraph, { knownPaths: new Set(repo.files) }) : null;
-  const table = outputFormat !== 'mermaid' ? compileTable(outGraph) : null;
+  // Systems Inventory / Connection Mappings tables removed — superseded by the
+  // deterministic Components/Relationships report (structured) plus mermaid.
+  const table = null;
   // Deterministic structured report replaces the LLM explanation's sections 2-3
   // in summary mode: subsystems + relationships compiled from the skeleton.
   const structured = explanationFormat === 'summary' ? compileStructuredReport(outGraph) : null;
   if (mermaid) onProgress('mermaid-compiled', { lines: mermaid.split('\n').length });
-  if (table) onProgress('table-compiled', { lines: table.split('\n').length });
   onProgress('outputs-compiled', { outputFormat, explanationFormat, totalMs: Date.now() - t0 });
 
   return {

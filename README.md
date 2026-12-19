@@ -100,7 +100,8 @@ Response:
   "graphStats": { "nodes": 0, "edges": 0 },   // counts only — the graph itself is not returned
   "outputFormat": "table",
   "mermaid": "graph TD\n  ...",    // null when outputFormat is 'table'
-  "table": "**Systems Inventory:** ...",  // null when outputFormat is 'mermaid'
+  "structured": "## Components\n...", // deterministic Components/Relationships tables (summary mode)
+  "table": null,                  // Systems Inventory removed — see structured + mermaid
   "usage": { "promptTokens": 0, "completionTokens": 0 }
 }
 ```
