@@ -46,6 +46,65 @@ const INVALID_PACKAGE_RE = /[\s{}()\[\];,=+*|&^%$#@!~<>?]/;
 /** Well-known internal path aliases that are not packages at all. */
 const INTERNAL_ALIAS_RE = /^@\//;
 
+/** Stdlib / always-internal module prefixes — never external services. */
+const STDLIB_MODULES = new Set([
+  'email', 'os', 'sys', 're', 'json', 'io', 'logging', 'pathlib', 'typing', 'dataclasses',
+  'collections', 'functools', 'itertools', 'datetime', 'asyncio', 'threading', 'subprocess',
+  'urllib', 'http', 'socket', 'base64', 'hashlib', 'secrets', 'uuid', 'copy', 'math',
+  'enum', 'abc', 'contextlib', 'warnings', 'inspect', 'importlib', 'ast', 'textwrap',
+]);
+
+/** True when a dotted module path is a stdlib/own-code prefix, not a service package. */
+function isStdlibModule(name) {
+  const first = String(name).split('.')[0].toLowerCase();
+  return STDLIB_MODULES.has(first);
+}
+
+/** Endpoint-ish env-key stems that name endpoints, not services — never become external nodes. */
+const ENV_ENDPOINT_STEMS = new Set([
+  'authorize', 'token', 'tokens', 'messages', 'usage', 'discovery', 'cloud', 'env',
+  'default', 'base', 'endpoint', 'health', 'status', 'chat', 'completions',
+  'embeddings', 'models', 'files', 'login', 'oauth', 'callback', 'refresh',
+]);
+
+/** Generic directory basenames that must never be treated as internal package roots. */
+const INTERNAL_DIR_STOPLIST = new Set([
+  'api', 'lib', 'libs', 'utils', 'util', 'config', 'types', 'models', 'model',
+  'common', 'core', 'server', 'client', 'clients', 'test', 'tests', 'scripts',
+  'docs', 'examples', 'src', 'app', 'pkg', 'packages', 'python', 'node_modules',
+]);
+
+/** Normalize a module/package name for internal-vs-external comparison: lower, dashes/spaces -> underscore. */
+function normalizeModuleName(name) {
+  return String(name).toLowerCase().replace(/[-\s]/g, '_').replace(/^@[^/]+\//, '');
+}
+
+/**
+ * Derive the set of in-repo module names (python packages / monorepo packages)
+ * from the file list: every directory containing an __init__.py (and its
+ * ancestors) counts, minus generic stoplist names. Used to keep own-package
+ * imports from being misclassified as external packages.
+ */
+export function deriveInternalModules(files) {
+  const mods = new Set();
+  for (const f of files) {
+    if (!f.endsWith('__init__.py')) continue;
+    const dirs = f.split('/').slice(0, -1);
+    for (const d of dirs) {
+      const n = normalizeModuleName(d);
+      if (n && !INTERNAL_DIR_STOPLIST.has(n)) mods.add(n);
+    }
+  }
+  return mods;
+}
+
+/** True when a package specifier refers to an in-repo module (own package), not an external dep. */
+export function isInternalModule(pkg, internalModules) {
+  if (!internalModules?.size) return false;
+  const first = String(pkg).split('.')[0].split('/').pop();
+  return internalModules.has(normalizeModuleName(first));
+}
+
 /** Map a file-level import kind to a deterministic edge type (architxt vocabulary where it fits). */
 export function edgeTypeForKind(kind) {
   switch (kind) {
@@ -116,11 +175,13 @@ export function buildEdges(detFacts, components, uniNodes) {
  */
 const BUILTIN = new Set(['fs', 'path', 'http', 'https', 'url', 'util', 'crypto', 'os', 'fs/promises', 'path/posix', 'node:fs', 'node:path', 'node:http', 'node:https', 'node:util', 'node:crypto', 'node:os']);
 
-function externalLabelForPackage(pkg) {
+function externalLabelForPackage(pkg, internalModules) {
   const name = String(pkg).replace(/^node:/, '');
   if (BUILTIN.has(name)) return null;
   if (INVALID_PACKAGE_RE.test(name)) return null;       // regex noise, not a package
   if (INTERNAL_ALIAS_RE.test(name)) return null;        // @/lib etc. — internal alias
+  if (isInternalModule(name, internalModules)) return null; // own monorepo package
+  if (isStdlibModule(name)) return null;                // python stdlib etc.
   if (NON_SERVICE_PACKAGES.has(name)) return null;
   // Only keep packages that look like an external service the app calls.
   if (!SERVICE_HINT.test(name)) return null;
@@ -135,21 +196,34 @@ function externalLabelForPackage(pkg) {
  * Derive external (path:null) nodes from the facts the scans already
  * collected. The LLM may attach descriptive labels to these, but may not
  * invent new ones.
+ *
+ * Env keys are collapsed to their base service: only keys whose name ends
+ * in a service-stem suffix (URL/URI/HOST/ENDPOINT/BASE_URL) that is NOT an
+ * endpoint-ish stem (TOKEN_URL, MESSAGES_URL, ...) produce a node, labelled
+ * by the service prefix (HINDSIGHT_API_URL -> "Hindsight Api").
  */
-export function buildExternalNodes(detFacts, envKeys = []) {
+export function buildExternalNodes(detFacts, envKeys = [], internalModules = null) {
   const labels = new Map(); // label -> {label, kind}
   for (const e of detFacts?.external || []) {
-    const label = externalLabelForPackage(e.package);
+    const label = externalLabelForPackage(e.package, internalModules);
     if (label && !labels.has(label)) labels.set(label, { label, kind: 'external service' });
   }
-  // Env keys that look like service URLs/hosts become external nodes too.
+  // Env keys that look like service URLs/hosts become external nodes too,
+  // collapsed to the base service name.
   // Only plain top-level coordinate keys (e.g. HINDSIGHT_API_URL) — nested
   // pydantic-settings keys (double underscores) are internal config, not services.
-  const ENV_SVC_KEY_RE = /^[A-Z][A-Z0-9]*(?:_(?:URL|URI|HOST|ENDPOINT|BASE_URL))$/;
+  const ENV_SVC_KEY_RE = /^(?!.*__)[A-Z][A-Z0-9_]*(?:_(?:URL|URI|HOST|ENDPOINT|BASE_URL))$/; // no '__' (pydantic nested settings are internal config)
   for (const k of envKeys) {
     if (!ENV_SVC_KEY_RE.test(k)) continue;
-    const label = k.replace(/^GITDIAGRAM_SERVE_|^ARCHITXT_/, '').replace(/_/g, ' ')
-      .split(' ').filter(Boolean).map((w) => w[0] + w.slice(1).toLowerCase()).join(' ');
+    const prefix = k.replace(/_(?:URL|URI|HOST|ENDPOINT|BASE_URL)$/, '');
+    const words = prefix.split('_').filter(Boolean);
+    // Drop endpoint-ish stems (last 1-2 words) so TOKEN_URL/MESSAGES_URL etc. collapse.
+    while (words.length > 1 && ENV_ENDPOINT_STEMS.has(words[words.length - 1].toLowerCase())) words.pop();
+    while (words.length > 2 && ENV_ENDPOINT_STEMS.has(words[words.length - 2].toLowerCase())) words.pop();
+    if (!words.length) continue;
+    const label = words
+      .map((w) => (w.length <= 3 && /^[A-Z]+$/.test(w) ? w.toUpperCase() : w[0] + w.slice(1).toLowerCase()))
+      .join(' ');
     if (label && !GENERIC_EXTERNAL.test(label) && !labels.has(label)) {
       labels.set(label, { label, kind: 'external service' });
     }
@@ -161,7 +235,7 @@ export function buildExternalNodes(detFacts, envKeys = []) {
  * Compose the full deterministic graph skeleton: universe nodes + external
  * nodes + component edges. Labels are anchored from symbol facts.
  */
-export function composeGraph(detFacts, symbolFacts, depth, externals = [], grouping = 'dir', callSites = []) {
+export function composeGraph(detFacts, symbolFacts, depth, externals = [], grouping = 'dir', callSites = [], internalModules = null) {
   const { components, nodes: uniNodes } = buildNodes(detFacts, depth, grouping);
   const nodes = uniNodes.map((n) => ({ id: n.id, label: n.path, path: n.path, group: n.group, type: null }));
   nodes.push(...externals);
@@ -174,7 +248,7 @@ export function composeGraph(detFacts, symbolFacts, depth, externals = [], group
   const extByLabel = new Map(externals.map((x) => [x.label, x.id]));
   const seenExt = new Set();
   for (const e of detFacts?.external || []) {
-    const label = externalLabelForPackage(e.package);
+    const label = externalLabelForPackage(e.package, internalModules);
     if (!label) continue;
     const xid = extByLabel.get(label);
     const gid = groupOf.get(e.from);
