@@ -7,6 +7,27 @@
 export const MAX_SOURCE_CHARACTERS = Number(process.env.GITDIAGRAM_SERVE_MAX_SOURCE_CHARS || 48_000);
 export const MAX_SOURCE_FILES = Number(process.env.GITDIAGRAM_SERVE_MAX_SOURCE_FILES || 12);
 export const MAX_SOURCE_FILE_BYTES = Number(process.env.GITDIAGRAM_SERVE_MAX_SOURCE_FILE_BYTES || 512_000);
+export const MAX_FILE_TREE_CHARS = Number(process.env.GITDIAGRAM_SERVE_MAX_FILE_TREE_CHARS || 64_000);
+
+/**
+ * Truncate the file tree for the prompt: keep the first maxChars of the
+ * sorted listing, then append a "… (N more files)" marker so the model knows
+ * the listing was truncated. Pure function of (files, maxChars).
+ */
+export function truncateFileTree(files, maxChars = MAX_FILE_TREE_CHARS) {
+  const full = files.join('\n');
+  if (full.length <= maxChars) return full;
+  const kept = [];
+  let used = 0;
+  for (const f of files) {
+    const line = f + '\n';
+    if (used + line.length > maxChars) break;
+    kept.push(f);
+    used += line.length;
+  }
+  const omitted = files.length - kept.length;
+  return kept.join('\n') + `\n… (${omitted} more files omitted from listing)`;
+}
 
 const SKIP_DIRS = /(^|\/)(node_modules|dist|build|out|\.next|coverage|vendor|target|__pycache__|\.git)(\/|$)/;
 const ARCH_SOURCE = /\.(ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|rb|php|cs|swift|kt|c|cc|cpp|h|hpp|vue|svelte|sql)$/i;
@@ -46,8 +67,9 @@ export function selectSourcePaths(files, maxFiles = MAX_SOURCE_FILES) {
 export function prepareRepositoryContext(repo, opts = {}) {
   const maxFiles = opts.maxSourceFiles ?? MAX_SOURCE_FILES;
   const maxChars = opts.maxSourceChars ?? MAX_SOURCE_CHARACTERS;
+  const maxTreeChars = opts.maxFileTreeChars ?? MAX_FILE_TREE_CHARS;
   return {
-    fileTree: repo.files.join('\n'),
+    fileTree: truncateFileTree(repo.files, maxTreeChars),
     readme: repo.readme,
     selectedPaths: selectSourcePaths(repo.files, maxFiles),
     maxChars,

@@ -6,6 +6,7 @@
 
 import { readSourceFile } from './repo-read.js';
 import { MAX_SOURCE_FILE_BYTES } from './repository-context.js';
+import { MAX_README_PROMPT_BYTES } from './repo-read.js';
 
 function extractReferences(content, allFiles) {
   const refs = new Set();
@@ -40,7 +41,7 @@ export async function fetchSourceContext(repo, context) {
   }
   return {
     fileTree: context.fileTree,
-    readme: context.readme || '',
+    readme: (context.readme || '').slice(0, MAX_README_PROMPT_BYTES),
     sourceIndex: formatSourceIndex(sampled, repo.files),
     sourceFiles: sampled.map((s) => `=== ${s.path} ===\n${s.content}`).join('\n\n'),
   };

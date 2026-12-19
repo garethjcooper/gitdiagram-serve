@@ -54,7 +54,7 @@ test('formatDeterministicFacts renders a stable prompt block header', () => {
   });
   assert.match(out, /DETERMINISTIC IMPORTS/);
   assert.match(out, /a\.js imports b\.js/);
-  assert.match(out, /External packages imported: express/);
+  assert.match(out, /External packages imported \(1\): express/);
 });
 
 test('extractEnvKeys finds URL/HOST/ENDPOINT-style keys in code and env decls', async () => {

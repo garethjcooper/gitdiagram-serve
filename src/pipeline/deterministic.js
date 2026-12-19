@@ -107,11 +107,11 @@ export async function collectDeterministicFacts(repo, opts = {}) {
 const MAX_FACT_LINES = Number(process.env.GITDIAGRAM_SERVE_MAX_FACT_LINES || 400);
 
 /** Render facts as a prompt block. */
-export function formatDeterministicFacts(facts) {
+export function formatDeterministicFacts(facts, maxLines = MAX_FACT_LINES) {
   const lines = [
     'DETERMINISTIC IMPORTS (pre-computed by the tool via regex scan of import/export/require statements — verified facts, not model output):',
   ];
-  const shown = facts.internal.slice(0, MAX_FACT_LINES);
+  const shown = facts.internal.slice(0, maxLines);
   for (const f of shown) {
     const verb = f.kind === 're-export' ? 're-exports' : f.kind === 'require' ? 'requires' : 'imports';
     lines.push(`- ${f.from} ${verb} ${f.to}${f.kind === 'dynamic-import' ? ' (dynamic)' : ''}`);
@@ -120,7 +120,10 @@ export function formatDeterministicFacts(facts) {
     lines.push(`- … ${facts.internal.length - shown.length} more internal import edges omitted`);
   }
   const pkgs = [...new Set(facts.external.map((e) => e.package))].sort();
-  lines.push(`External packages imported: ${pkgs.length ? pkgs.join(', ') : '(none)'}`);
+  // Cap the package list too — 2000+ packages on a 5K-file repo blow the context.
+  const MAX_PKGS_SHOWN = Number(process.env.GITDIAGRAM_SERVE_MAX_FACT_PACKAGES || 120);
+  const shownPkgs = pkgs.slice(0, MAX_PKGS_SHOWN);
+  lines.push(`External packages imported (${pkgs.length}): ${shownPkgs.join(', ')}${pkgs.length > shownPkgs.length ? `, … ${pkgs.length - shownPkgs.length} more` : ''}`);
   return lines.join('\n');
 }
 
