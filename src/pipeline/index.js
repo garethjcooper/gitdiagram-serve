@@ -12,9 +12,10 @@
 import { resolveRepository } from './repo-read.js';
 import { prepareRepositoryContext } from './repository-context.js';
 import { fetchSourceContext } from './source-context.js';
-import { collectDeterministicFacts, formatDeterministicFacts, collectEnvKeys, formatEnvKeys } from './deterministic.js';
+import { collectDeterministicFacts, formatDeterministicFacts, collectEnvKeys, formatEnvKeys, collectSymbolFacts, formatSymbolIndex } from './deterministic.js';
 import { scanDeployManifests, formatDeployManifests } from './manifests.js';
 import { stampEdgeProvenance } from './provenance.js';
+import { resolveAnchorLabels, anchorGraphLabels } from './anchor.js';
 import { generateExplanation, generateGraph } from './planner.js';
 import { compileMermaid } from './mermaid.js';
 import { compileTable, resolveOutputFormat } from './table.js';
@@ -37,15 +38,27 @@ export async function analyzeRepository(repoRef, options = {}, onProgress = () =
   const envKeys = await collectEnvKeys(repo);
   sourceContext.envKeys = formatEnvKeys(envKeys);
   onProgress('surface-prepass', { manifestFiles: manifestScan.files.length, exposedPorts: manifestScan.exposedPorts, envKeys: envKeys.length });
+  const symbolFacts = await collectSymbolFacts(repo, { maxFiles: options.maxFactFiles, headBytes: options.maxFactHeadBytes });
+  sourceContext.symbolIndex = formatSymbolIndex(symbolFacts);
+  onProgress('symbol-prepass', { filesWithSymbols: symbolFacts.byPath.size, scannedFiles: symbolFacts.scannedFiles });
   const explanation = await generateExplanation(sourceContext, options);
   onProgress('explanation-done', { words: explanation.text.split(/\s+/).length, promptTokens: explanation.usage.promptTokens, completionTokens: explanation.usage.completionTokens });
   explanation.deterministicFacts = sourceContext.deterministicFacts;
   explanation.deployManifests = sourceContext.deployManifests;
   explanation.envKeys = sourceContext.envKeys;
+  explanation.symbolIndex = sourceContext.symbolIndex;
   const graph = await generateGraph(explanation, options);
   onProgress('graph-done', { nodes: graph.nodes.length, edges: graph.edges.length, promptTokens: graph.usage.promptTokens, completionTokens: graph.usage.completionTokens });
   const detEdges = stampEdgeProvenance(graph, detFacts);
   onProgress('provenance-stamped', { deterministicEdges: detEdges });
+  // Archify-style label anchoring (default on; options.anchorLabels overrides
+  // env GITDIAGRAM_SERVE_ANCHOR_LABELS): rewrite node labels to symbol/path-
+  // derived names so identities are stable across runs for the same repo.
+  let anchorCounts = null;
+  if (resolveAnchorLabels(options.anchorLabels)) {
+    anchorCounts = anchorGraphLabels(graph, symbolFacts);
+    onProgress('labels-anchored', anchorCounts);
+  }
   const outputFormat = resolveOutputFormat(options.outputFormat);
   // Slug node labels with the repo name (default on; options.slugNodes overrides
   // env GITDIAGRAM_SERVE_SLUG_NODES) so downstream entity extraction gets
@@ -68,6 +81,7 @@ export async function analyzeRepository(repoRef, options = {}, onProgress = () =
     surface: graph.surface ?? null,
     outputFormat,
     nodeSlug: slug,
+    anchoredLabels: anchorCounts,
     mermaid,
     table,
     usage: { ...explanation.usage, ...graph.usage },

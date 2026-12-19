@@ -56,7 +56,8 @@ docker run -p 5002:5002 \
     "maxTokens": 8192,           // first-attempt completion budget for the graph pass (retried at 16384)
     "model": "gpt-4o-mini",
     "outputFormat": "table",     // 'table' (default) | 'mermaid' | 'both'
-    "slugNodes": true            // override GITDIAGRAM_SERVE_SLUG_NODES for this call (default true)
+    "slugNodes": true,           // override GITDIAGRAM_SERVE_SLUG_NODES for this call (default true)
+    "anchorLabels": true          // override GITDIAGRAM_SERVE_ANCHOR_LABELS for this call (default true)
   }
 }
 ```
@@ -103,3 +104,5 @@ See [.env.example](.env.example). Sampling caps (also overridable per request vi
 - `GITDIAGRAM_SERVE_MAX_SOURCE_FILE_BYTES` — per-file byte cap (default 512000)
 - `GITDIAGRAM_SERVE_MAX_FACT_LINES` — deterministic import facts injected into the prompt (default 400)
 - `GITDIAGRAM_SERVE_SLUG_NODES` — prefix node labels with a repo-name slug, e.g. `architxt:API Server` (default **on**; set `0`/`false`/`off` to disable; per-request override `options.slugNodes`)
+- `GITDIAGRAM_SERVE_ANCHOR_LABELS` — anchor node labels to deterministic facts (top exported symbol of the node's path, path-basename fallback); external nodes keep LLM labels. Combined with the slug this yields stable cross-run identities like `architxt:Planner` (default **on**; set `0`/`false`/`off` to disable; per-request override `options.anchorLabels`)
+- `GITDIAGRAM_SERVE_MAX_SYMBOL_LINES` — exported-symbol facts injected into the prompt as the `<symbol_index>` block (default 300)

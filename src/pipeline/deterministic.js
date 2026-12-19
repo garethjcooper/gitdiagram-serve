@@ -124,6 +124,77 @@ export function formatDeterministicFacts(facts) {
   return lines.join('\n');
 }
 
+/**
+ * Zero-dep exported-symbol scan (archify-style anchoring input): a node label
+ * backed by a real exported symbol (or its file name) is stable across runs,
+ * unlike free LLM naming. Covers ESM named/default exports, export lists,
+ * TS interface/type/enum, and CommonJS assignments.
+ */
+const EXPORT_DECL_RE = /\bexport\s+(?:default\s+)?(?:async\s+)?(?:function\s*\*?\s*|class\s+|const\s+|let\s+|var\s+|interface\s+|type\s+|enum\s+)([A-Za-z_$][\w$]*)/g;
+const EXPORT_LIST_RE = /\bexport\s*\{([^}]*)\}(?:\s*from\s*['"][^'"]+['"])?/g;
+const CJS_NAMED_RE = /\bexports\.([A-Za-z_$][\w$]*)\s*=/g;
+const CJS_ASSIGN_RE = /\bmodule\.exports\s*=\s*([A-Za-z_$][\w$]*)\s*(?:;|$)/gm;
+
+const MAX_SYMBOLS_PER_FILE = 12;
+
+/** Extract exported symbol names from one file's content (pure, deduped, capped). */
+export function extractSymbolFacts(fromPath, content) {
+  const names = new Set();
+  const add = (n) => { if (n && names.size < MAX_SYMBOLS_PER_FILE) names.add(n); };
+  let m;
+  EXPORT_DECL_RE.lastIndex = 0;
+  while ((m = EXPORT_DECL_RE.exec(content))) add(m[1]);
+  EXPORT_LIST_RE.lastIndex = 0;
+  while ((m = EXPORT_LIST_RE.exec(content))) {
+    for (const part of m[1].split(',')) {
+      const as = part.trim().match(/\bas\s+([A-Za-z_$][\w$]*)$/);
+      const bare = part.trim().match(/^([A-Za-z_$][\w$]*)$/);
+      add(as ? as[1] : bare ? bare[1] : null);
+    }
+  }
+  CJS_NAMED_RE.lastIndex = 0;
+  while ((m = CJS_NAMED_RE.exec(content))) add(m[1]);
+  CJS_ASSIGN_RE.lastIndex = 0;
+  while ((m = CJS_ASSIGN_RE.exec(content))) add(m[1]);
+  return [...names];
+}
+
+/**
+ * Scan the repo's source files for exported symbols.
+ * @returns {{byPath: Map<string, string[]>, scannedFiles: number}}
+ */
+export async function collectSymbolFacts(repo, opts = {}) {
+  const maxFiles = opts.maxFiles ?? 2000;
+  const symbolBytes = opts.symbolBytes ?? 65536;
+  const byPath = new Map();
+  const files = repo.files.filter((f) => SOURCE_EXT_RE.test(f)).slice(0, maxFiles);
+  for (const f of files) {
+    const content = await readSourceFile(repo, f);
+    if (content == null) continue;
+    const symbols = extractSymbolFacts(f, content.slice(0, symbolBytes));
+    if (symbols.length) byPath.set(f, symbols);
+  }
+  return { byPath, scannedFiles: files.length };
+}
+
+const MAX_SYMBOL_LINES = Number(process.env.GITDIAGRAM_SERVE_MAX_SYMBOL_LINES || 300);
+
+/** Render symbol facts as a prompt block. */
+export function formatSymbolIndex(facts, maxLines = MAX_SYMBOL_LINES) {
+  const entries = [...facts.byPath.entries()];
+  const lines = [
+    'SYMBOL INDEX (pre-computed by the tool via regex scan of export statements — verified facts, not model output):',
+  ];
+  const shown = entries.slice(0, maxLines);
+  for (const [path, symbols] of shown) {
+    lines.push(`- ${path}: ${symbols.join(', ')}`);
+  }
+  if (entries.length > shown.length) {
+    lines.push(`- … ${entries.length - shown.length} more files omitted`);
+  }
+  return lines.join('\n');
+}
+
 const ENV_KEY_RE = /\b(?:process\.env\.|os\.environ\[|getenv\()\s*['"]?([A-Z][A-Z0-9_]*(?:URL|URI|HOST|ENDPOINT|PORT|BASE_URL|API_KEY|TOKEN|ADDR|DSN)[A-Z0-9_]*)['"]?/g;
 const ENV_DECL_RE = /^\s*([A-Z][A-Z0-9_]*(?:URL|URI|HOST|ENDPOINT|PORT|BASE_URL|DSN)[A-Z0-9_]*)\s*[=:]/gm;
 
