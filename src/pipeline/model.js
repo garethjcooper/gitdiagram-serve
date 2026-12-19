@@ -14,7 +14,7 @@ import { buildNodeUniverse, universeNodes, dirKey } from './universe.js';
 import { anchorGraphLabels } from './anchor.js';
 import { auditConnectivity } from './connectivity.js';
 
-/** Test/spec files are excluded upstream by universe.js; keep the same guard for edges. */
+/** Test/spec/config/type-decl files are excluded upstream by universe.js; keep the same guard for edges. */
 const NON_PRODUCT = new RegExp(
   [
     '(?:^|\\/)(?:test|tests|__tests__|spec|e2e|fixtures?|mocks?)(?:\\/|$)',
@@ -23,6 +23,8 @@ const NON_PRODUCT = new RegExp(
     '(?:^|\\/)test_[^/]*\\.py$',
     '(?:^|\\/)tests?\\/',
     '(?:^|\\/)testing\\/',
+    '\\.(?:config|setup)\\.[cm]?[jt]sx?$',
+    '\\.d\\.[cm]?ts$',
   ].join('|'),
   'i',
 );
@@ -126,7 +128,7 @@ export function edgeTypeForKind(kind) {
  */
 export function buildNodes(detFacts, depth, grouping = 'dir', allFiles = []) {
   const components = buildNodeUniverse(detFacts, depth, grouping, allFiles);
-  const nodes = universeNodes(components);
+  const nodes = universeNodes(components, detFacts?.internal || []);
   return { components, nodes };
 }
 

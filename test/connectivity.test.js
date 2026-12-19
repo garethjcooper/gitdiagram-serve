@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildNodeUniverse } from '../src/pipeline/universe.js';
+import { buildNodeUniverse, universeNodes } from '../src/pipeline/universe.js';
 import { composeGraph, buildExternalNodes, envServiceLabel } from '../src/pipeline/model.js';
 import { auditConnectivity, isolatedNodes } from '../src/pipeline/connectivity.js';
 import { collectEnvKeyRefs, collectEnvKeys } from '../src/pipeline/deterministic.js';
@@ -141,6 +141,55 @@ test('regression: trailing/double-dot hosts never crash hostLabel (hindsight run
 });
 
 // --- 4. collectEnvKeyRefs / collectEnvKeys per-file ---
+
+test('universe: config and .d.ts files are not product components', () => {
+  const detFacts = { internal: [{ from: 'src/a.js', to: 'src/b.js', kind: 'import' }], external: [] };
+  const allFiles = ['src/a.js', 'src/b.js', 'server/eslint.config.mjs', 'ui/next.config.ts', 'ui/types/x.d.ts', 'vite.config.js'];
+  const comps = buildNodeUniverse(detFacts, 2, 'dir', allFiles);
+  const all = [...comps.values()].flat();
+  assert.ok(!all.some((f) => /\.(?:config|setup)\.[cm]?[jt]sx?$|\.d\.[cm]?ts$/.test(f)), `config/decl files excluded: ${all.join(',')}`);
+});
+
+test('universeNodes: representative is the hub (most inbound imports), not shortest path', () => {
+  const comps = new Map([['server/src', ['server/src/cache.js', 'server/src/index.js', 'server/src/routes/api.js']]]);
+  const edges = [
+    { from: 'server/src/routes/api.js', to: 'server/src/index.js', kind: 'import' },
+    { from: 'server/scripts/init-db.js', to: 'server/src/index.js', kind: 'import' },
+    { from: 'server/src/index.js', to: 'server/src/cache.js', kind: 'import' },
+  ];
+  const [n] = universeNodes(comps, edges);
+  assert.equal(n.path, 'server/src/index.js', 'hub with 2 inbound imports wins over shortest cache.js');
+});
+
+test('env key extraction: getEnv( helper form is captured (ARCHITXT_GOTENBERG_URL case)', async () => {
+  const { extractEnvKeys } = await import('../src/pipeline/deterministic.js');
+  const src = `const url = getEnv('ARCHITXT_GOTENBERG_URL', 'http://localhost:3031');\nconst other = process.env.DOCLING_SERVICE_URL || 'x';`;
+  const keys = extractEnvKeys(src);
+  assert.ok(keys.includes('ARCHITXT_GOTENBERG_URL'), `got: ${keys.join(',')}`);
+  assert.ok(keys.includes('DOCLING_SERVICE_URL'));
+});
+
+test('callsites: searchParams.get(...) is NOT a service client call', async () => {
+  const { extractCallSites } = await import('../src/pipeline/callsites.js');
+  const src = `const searchParams = useSearchParams();\nif (searchParams.get('upload') === 'true') {}\nconst real = db.query('SELECT 1');`;
+  const sites = extractCallSites(src);
+  assert.ok(!sites.some((s) => s.target === 'searchparams'), `no phantom searchparams: ${JSON.stringify(sites)}`);
+  assert.ok(sites.some((s) => s.target === 'db'), 'real db call still found');
+});
+
+test('composeGraph: env ref via getEnv() helper attaches external node to referencing component', () => {
+  const detFacts = { internal: [{ from: 'server/src/index.js', to: 'server/src/api.js', kind: 'import' }], external: [] };
+  const externals = buildExternalNodes(detFacts, ['ARCHITXT_GOTENBERG_URL']);
+  assert.equal(externals.length, 1);
+  assert.match(externals[0].label, /Gotenberg/);
+  const { graph } = composeGraph(detFacts, symbolFacts, 2, externals, 'dir', [], null, {
+    allFiles: ['server/src/index.js', 'server/src/api.js'],
+    envRefs: [{ key: 'ARCHITXT_GOTENBERG_URL', from: 'server/src/index.js' }],
+  });
+  const edge = graph.edges.find((e) => e.detLabel?.includes('ARCHITXT_GOTENBERG_URL'));
+  assert.ok(edge, 'gotenberg env edge exists');
+  assert.equal(edge.to, externals[0].id);
+});
 
 test('collectEnvKeyRefs returns per-file refs; collectEnvKeys still returns sorted unique keys', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'gds-env-'));

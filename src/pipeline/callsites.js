@@ -50,7 +50,7 @@ const GENERIC_HTTP_RE = /\b([A-Za-z_$][\w$]*)\s*\.\s*(get|post|put|patch|delete|
 // First arg must be quoted (literal string) — bare identifiers like seen.set(key, …) are skipped.
 const CLIENT_CALL_RE = /\b([A-Za-z_$][\w$]*)\s*\.\s*(query|execute|get|set|find|findOne|findMany|insert|insertOne|insertMany|update|updateOne|updateMany|upsert|delete|deleteOne|deleteMany|create|count|aggregate)\s*\(\s*['"`]([^'"`]{0,80})['"`]/g;
 
-const SAFE_RECEIVERS = /^(db|database|datastore|store|cache|redis|mongo|prisma|pg|mysql|sqlite|sequelize|knex|client|svc|service|queue|bus|kafka|elastic|es|search|hindsight|docling|gotenberg)/i;
+const SAFE_RECEIVERS = /^(db|database|datastore|store|cache|redis|mongo|prisma|pg|mysql|sqlite|sequelize|knex|client|svc|service|queue|bus|kafka|elastic|es|hindsight|docling|gotenberg)(?![a-z])/i;
 
 const READ_VERBS = new Set(['query', 'get', 'find', 'findOne', 'findMany', 'count', 'aggregate']);
 const WRITE_VERBS = new Set(['execute', 'set', 'insert', 'insertOne', 'insertMany', 'update', 'updateOne', 'updateMany', 'upsert', 'delete', 'deleteOne', 'deleteMany', 'create']);

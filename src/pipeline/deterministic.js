@@ -316,7 +316,7 @@ export function formatSymbolIndex(facts, maxLines = MAX_SYMBOL_LINES) {
   return lines.join('\n');
 }
 
-const ENV_KEY_RE = /\b(?:process\.env\.|os\.environ\[|getenv\()\s*['"]?([A-Z][A-Z0-9_]*(?:URL|URI|HOST|ENDPOINT|PORT|BASE_URL|API_KEY|TOKEN|ADDR|DSN)[A-Z0-9_]*)['"]?/g;
+const ENV_KEY_RE = /\b(?:process\.env\.|os\.environ\[|getenv\(|getEnv\()\s*['"]?([A-Z][A-Z0-9_]*(?:URL|URI|HOST|ENDPOINT|PORT|BASE_URL|API_KEY|TOKEN|ADDR|DSN)[A-Z0-9_]*)['"]?/g;
 const ENV_DECL_RE = /^\s*([A-Z][A-Z0-9_]*(?:URL|URI|HOST|ENDPOINT|PORT|BASE_URL|DSN)[A-Z0-9_]*)\s*[=:]/gm;
 
 /**

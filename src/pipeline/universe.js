@@ -21,7 +21,7 @@ export function resolveFixedUniverse(requested) {
   return !['0', 'false', 'off', 'no'].includes(raw);
 }
 
-// Test/spec/mock files are not product components — excluded from the universe.
+/** Test/spec/mock/config/type-decl files are not product components — excluded from the universe. */
 const NON_PRODUCT = new RegExp(
   [
     '(?:^|\\/)(?:test|tests|__tests__|spec|e2e|fixtures?|mocks?)(?:\\/|$)',
@@ -30,6 +30,8 @@ const NON_PRODUCT = new RegExp(
     '(?:^|\\/)test_[^/]*\\.py$',
     '(?:^|\\/)tests?\\/',
     '(?:^|\\/)testing\\/',
+    '\\.(?:config|setup)\\.[cm]?[jt]sx?$',  // eslint.config.mjs, next.config.ts, vite.config.js ...
+    '\\.d\\.[cm]?ts$',                        // cytoscape-svg.d.ts ...
   ].join('|'),
   'i',
 );
@@ -199,14 +201,25 @@ function communityGroups(edges, depth, allFiles = []) {
 
 /**
  * Build the deterministic node list from a component map.
+ * Representative path = the hub file: the member with the most inbound
+ * internal imports (ties: shortest path, then alpha). A subsystem's label
+ * should anchor to its most-imported file (index/config/server), never to
+ * an arbitrary shortest filename.
  * @returns {Array<{id: string, path: string, group: string}>}
  */
-export function universeNodes(components) {
+export function universeNodes(components, internalEdges = []) {
+  const inbound = new Map(); // file -> inbound import count
+  for (const e of internalEdges) {
+    if (e.from === e.to) continue;
+    inbound.set(e.to, (inbound.get(e.to) || 0) + 1);
+  }
   const nodes = [];
   let i = 0;
   for (const [key, files] of components) {
-    // Representative path: shortest member (most central file of the subsystem).
-    const rep = files.slice().sort((a, b) => a.length - b.length || a.localeCompare(b))[0];
+    const rep = files.slice().sort((a, b) =>
+      ((inbound.get(b) || 0) - (inbound.get(a) || 0)) ||
+      (a.length - b.length) ||
+      a.localeCompare(b))[0];
     nodes.push({ id: `n${i++}`, path: rep, group: key });
   }
   return nodes;
